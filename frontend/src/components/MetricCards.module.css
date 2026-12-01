@@ -1,0 +1,180 @@
+/* ── Metrics Grid ── */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+}
+
+/* ── Base Card ── */
+.card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 22px 22px 18px;
+  position: relative;
+  overflow: hidden;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.card::after {
+  content: '';
+  position: absolute;
+  bottom: 0; left: 0; right: 0; height: 2px;
+  background: var(--accent, var(--blue));
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.card:hover { border-color: var(--border-strong); box-shadow: var(--shadow); }
+.card:hover::after { opacity: 1; }
+
+/* ── Top row (icon + badge) ── */
+.topRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.icon {
+  width: 38px; height: 38px;
+  border-radius: var(--radius);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+
+/* ── Badge ── */
+.badge {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+.badgeLive    { background: var(--green-dim);  color: var(--green);  border: 1px solid rgba(16,185,129,0.25); }
+.badgeIdle    { background: var(--border);     color: var(--text-muted); }
+.badgeThreat  { background: var(--red-dim);    color: var(--red);    border: 1px solid rgba(239,68,68,0.25); }
+.badgeSafe    { background: var(--green-dim);  color: var(--green);  border: 1px solid rgba(16,185,129,0.25); }
+
+/* ── Label / Value / Sub ── */
+.label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 6px;
+}
+.value {
+  font-size: 2rem;
+  font-weight: 800;
+  font-family: var(--font-mono);
+  line-height: 1;
+  letter-spacing: -0.03em;
+  margin-bottom: 6px;
+}
+.sub {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+/* ─────────────────────────────────────────
+   Threat Classification Tier Card
+───────────────────────────────────────── */
+.tierCard {
+  grid-column: span 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.tierHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.tierTitle {
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+}
+.tierTotal {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  background: var(--bg-hover);
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+}
+
+/* Three tier rows */
+.tierRows { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+
+.tierRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tierPill {
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  padding: 3px 10px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pillLook     { background: rgba(245,158,11,0.12); color: #F59E0B; border: 1px solid rgba(245,158,11,0.25); }
+.pillBlocked  { background: rgba(239,68,68,0.10);  color: #EF4444; border: 1px solid rgba(239,68,68,0.25); }
+.pillIsolated { background: rgba(139,92,246,0.12); color: #8B5CF6; border: 1px solid rgba(139,92,246,0.25); }
+
+.tierCount {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+/* Stacked tier bar */
+.tierBarWrap { margin-top: auto; }
+
+.tierBar {
+  display: flex;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--bg-hover);
+  margin-bottom: 8px;
+}
+.tierSafe     { background: #10B981; transition: width 0.6s ease; }
+.tierLook     { background: #F59E0B; transition: width 0.6s ease; }
+.tierBlocked  { background: #EF4444; transition: width 0.6s ease; }
+.tierIsolated { background: #8B5CF6; transition: width 0.6s ease; }
+
+.tierLegend {
+  display: flex;
+  gap: 10px;
+  font-size: 0.67rem;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+.legendDot {
+  width: 7px; height: 7px;
+  border-radius: 2px;
+  display: inline-block;
+  margin-right: 3px;
+  vertical-align: middle;
+}
+.dotSafe    { background: #10B981; }
+.dotLook    { background: #F59E0B; }
+.dotBlocked { background: #EF4444; }
+.dotIso     { background: #8B5CF6; }
+
+/* ── Responsive ── */
+@media (max-width: 1200px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 640px)  { .grid { grid-template-columns: 1fr; } }

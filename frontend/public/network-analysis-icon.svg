@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <polygon points="32,4 60,18 60,46 32,60 4,46 4,18" fill="#0A0F1E" stroke="#00E5FF" stroke-width="2"/>
+  <polygon points="32,12 52,22 52,42 32,52 12,42 12,22" fill="none" stroke="#00E5FF" stroke-width="1" opacity="0.4"/>
+  <text x="32" y="38" font-family="monospace" font-size="18" font-weight="900" fill="#00E5FF" text-anchor="middle">AI</text>
+</svg>

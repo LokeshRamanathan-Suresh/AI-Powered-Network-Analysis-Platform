@@ -1,0 +1,66 @@
+/* ── Alert Ticker ── */
+.ticker {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  height: 40px;
+  overflow: hidden;
+}
+
+.label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 14px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  background: var(--bg-panel);
+  border-right: 1px solid var(--border);
+  height: 100%;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.blink {
+  color: var(--red);
+  animation: blink 0.8s step-end infinite;
+}
+
+.track {
+  flex: 1;
+  overflow: hidden;
+  position: relative;
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
+
+.noAlerts {
+  font-size: 0.8rem;
+  color: var(--green);
+  font-family: var(--font-mono);
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+
+.text {
+  display: inline-block;
+  white-space: nowrap;
+  font-size: 0.78rem;
+  font-family: var(--font-mono);
+  color: var(--ticker-color, var(--red));
+  font-weight: 500;
+  animation: ticker 32s linear infinite;
+  padding-left: 100%;
+  letter-spacing: 0.03em;
+}
