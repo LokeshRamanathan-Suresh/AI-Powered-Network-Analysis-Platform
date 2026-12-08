@@ -434,11 +434,3 @@ The bundled sample is based on the **CIC IoT Dataset 2023**. The full research d
 Neto et al. (2023). “CICIoT2023: A real-time dataset and benchmark for large-scale attacks in IoT environment.” *Sensors*, 23(13), 5941. <https://doi.org/10.3390/s23135941>
 
 Obtain any additional dataset files from the provider and follow the dataset's terms and citation requirements.
-
-## License
-
-This project is distributed under the MIT License. See [`LICENSE`](LICENSE) for the full text.
-
-## Responsible use
-
-This project is intended for academic, educational, and research use. Network-flow labels and model explanations should be reviewed in context; a model output is not independent forensic confirmation. Do not deploy the prototype for consequential network enforcement without representative validation, calibrated risk thresholds, access controls, monitoring, and a documented operational security process.
