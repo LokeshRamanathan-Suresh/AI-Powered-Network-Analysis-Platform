@@ -3,34 +3,34 @@
   "holdout_rows": 2000,
   "label_definition": "BENIGN=0; every non-BENIGN class is treated as attack",
   "baseline_global_random_forest": {
-    "accuracy": 0.989,
-    "precision": 0.9974306269270298,
-    "recall": 0.991317671092952,
-    "f1": 0.9943647540983607
+    "accuracy": 0.988,
+    "precision": 0.9979402677651905,
+    "recall": 0.9897854954034729,
+    "f1": 0.9938461538461538
   },
   "kmeans_random_forest_experts": {
-    "accuracy": 0.987,
-    "precision": 0.9979381443298969,
-    "recall": 0.9887640449438202,
-    "f1": 0.9933299127757824
+    "accuracy": 0.984,
+    "precision": 0.9974173553719008,
+    "recall": 0.9862104187946884,
+    "f1": 0.9917822290703646
   },
   "context_metrics": {
     "0": {
-      "rows": 982,
-      "accuracy": 0.9735234215885947,
-      "precision": 0.9956616052060737,
-      "recall": 0.9765957446808511,
-      "f1": 0.9860365198711063
+      "rows": 1673,
+      "accuracy": 0.9976090854751942,
+      "precision": 0.9994011976047904,
+      "recall": 0.9982057416267942,
+      "f1": 0.9988031119090365
     },
     "1": {
-      "rows": 843,
-      "accuracy": 1.0,
-      "precision": 1.0,
-      "recall": 1.0,
-      "f1": 1.0
+      "rows": 149,
+      "accuracy": 0.8120805369127517,
+      "precision": 0.9545454545454546,
+      "recall": 0.7777777777777778,
+      "f1": 0.8571428571428571
     },
     "2": {
-      "rows": 175,
+      "rows": 178,
       "accuracy": 1.0,
       "precision": 1.0,
       "recall": 1.0,

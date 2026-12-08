@@ -18,7 +18,7 @@ import sklearn
 from sklearn.cluster import KMeans
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.preprocessing import StandardScaler
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -91,6 +91,46 @@ def load_and_preprocess_data(
         len(X), X.shape[1], len(label_mapping), len(df) - len(X),
     )
     return X, y, label_mapping
+def grouped_train_test_split(X: pd.DataFrame, y: np.ndarray):
+    """Create a deterministic stratified split that keeps identical feature
+    vectors together in either training or testing.
+    """
+    if len(X) != len(y):
+        raise ValueError("Feature and label counts do not match.")
+
+    _, groups = np.unique(
+        X.to_numpy(dtype=np.float64),
+        axis=0,
+        return_inverse=True,
+    )
+
+    binary_targets = (np.asarray(y) != 0).astype(np.int8)
+
+    splitter = StratifiedGroupKFold(
+        n_splits=5,
+        shuffle=True,
+        random_state=RANDOM_STATE,
+    )
+
+    train_indices, test_indices = next(
+        splitter.split(X, binary_targets, groups)
+    )
+
+    if set(groups[train_indices]) & set(groups[test_indices]):
+        raise RuntimeError("Identical feature groups crossed the data split.")
+
+    missing_train = np.setdiff1d(
+        np.unique(y),
+        np.unique(y[train_indices]),
+    )
+
+    if len(missing_train):
+        raise ValueError(
+            "Some classes are missing from training after grouped splitting. "
+            "Use a larger dataset with more distinct feature groups."
+        )
+
+    return train_indices, test_indices
 
 
 def binary_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> Dict[str, float]:
@@ -146,9 +186,13 @@ def predict_context_aware(X: np.ndarray, router, experts) -> Tuple[np.ndarray, n
 def main() -> None:
     dataset_path = os.getenv("DATASET_PATH", str(DEFAULT_DATASET))
     X, y, label_mapping = load_and_preprocess_data(dataset_path)
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=TEST_SIZE, random_state=RANDOM_STATE, stratify=y
-    )
+    train_indices, test_indices = grouped_train_test_split(X, y)
+
+    X_train = X.iloc[train_indices]
+    X_test = X.iloc[test_indices]
+
+    y_train = y[train_indices]
+    y_test = y[test_indices]
 
     scaler = StandardScaler()
     X_train_scaled = scaler.fit_transform(X_train)

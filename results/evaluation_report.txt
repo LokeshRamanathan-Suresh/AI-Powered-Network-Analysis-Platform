@@ -3,21 +3,21 @@ Dataset: frontend/public/dataset.csv
 Holdout rows: 2000
 
 Global Random Forest baseline
-  accuracy: 0.9890
-  precision: 0.9974
-  recall: 0.9913
-  f1: 0.9944
+  accuracy: 0.9880
+  precision: 0.9979
+  recall: 0.9898
+  f1: 0.9938
 
 K-Means + Random Forest experts
-  accuracy: 0.9870
-  precision: 0.9979
-  recall: 0.9888
-  f1: 0.9933
+  accuracy: 0.9840
+  precision: 0.9974
+  recall: 0.9862
+  f1: 0.9918
 
 Per-cluster results
-  Cluster 0: {"rows": 982, "accuracy": 0.9735234215885947, "precision": 0.9956616052060737, "recall": 0.9765957446808511, "f1": 0.9860365198711063}
-  Cluster 1: {"rows": 843, "accuracy": 1.0, "precision": 1.0, "recall": 1.0, "f1": 1.0}
-  Cluster 2: {"rows": 175, "accuracy": 1.0, "precision": 1.0, "recall": 1.0, "f1": 1.0}
+  Cluster 0: {"rows": 1673, "accuracy": 0.9976090854751942, "precision": 0.9994011976047904, "recall": 0.9982057416267942, "f1": 0.9988031119090365}
+  Cluster 1: {"rows": 149, "accuracy": 0.8120805369127517, "precision": 0.9545454545454546, "recall": 0.7777777777777778, "f1": 0.8571428571428571}
+  Cluster 2: {"rows": 178, "accuracy": 1.0, "precision": 1.0, "recall": 1.0, "f1": 1.0}
 
 Probabilities are not calibrated confidence estimates.
 Cluster IDs are unsupervised and are not device-type labels.

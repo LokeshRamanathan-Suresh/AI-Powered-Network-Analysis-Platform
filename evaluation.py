@@ -19,13 +19,12 @@ from sklearn.metrics import (
     precision_score,
     recall_score,
 )
-from sklearn.model_selection import train_test_split
+
 
 from content_aware_ides import (
+    grouped_train_test_split,
     DEFAULT_DATASET,
     MODELS_DIR as DEFAULT_MODELS_DIR,
-    RANDOM_STATE,
-    TEST_SIZE,
     binary_metrics,
     load_and_preprocess_data,
     predict_context_aware,
@@ -65,9 +64,10 @@ def main() -> None:
         )
 
     X, y, _ = load_and_preprocess_data(DATASET_PATH)
-    _, X_test, _, y_test = train_test_split(
-        X, y, test_size=TEST_SIZE, random_state=RANDOM_STATE, stratify=y
-    )
+    _, test_indices = grouped_train_test_split(X, y)
+
+    X_test = X.iloc[test_indices]
+    y_test = y[test_indices]
 
     scaler = joblib.load(MODELS_DIR / "scaler.joblib")
     router = joblib.load(MODELS_DIR / "kmeans_router.joblib")

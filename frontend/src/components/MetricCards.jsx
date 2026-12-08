@@ -2,7 +2,7 @@ import styles from './MetricCards.module.css'
 
 // ── Tier Breakdown Bar ──────────────────────────────────────────────────────
 function TierBar({ look, blocked, isolated, total }) {
-  const safeW     = total > 0 ? ((total - look - blocked - isolated) / total * 100) : 100
+  const safeW     = total > 0 ? ((total - look - blocked - isolated) / total * 100) : 0
   const lookW     = total > 0 ? (look     / total * 100) : 0
   const blockedW  = total > 0 ? (blocked  / total * 100) : 0
   const isolatedW = total > 0 ? (isolated / total * 100) : 0
@@ -76,8 +76,8 @@ function TierCard({ metrics }) {
 // ── Export ──────────────────────────────────────────────────────────────────
 export default function MetricCards({ metrics }) {
   const { total = 0, attacks = 0, safe = 0 } = metrics
-  const attackRate = total > 0 ? ((attacks / total) * 100).toFixed(1) : '0.0'
-  const safeRate   = total > 0 ? ((safe    / total) * 100).toFixed(1) : '100.0'
+  const attackRate = total > 0 ? ((attacks / total) * 100).toFixed(1) : '-'
+  const safeRate   = total > 0 ? ((safe    / total) * 100).toFixed(1) : '-'
 
   return (
     <div className={styles.grid}>
@@ -99,7 +99,7 @@ export default function MetricCards({ metrics }) {
         color="#EF4444"
         iconBg="rgba(239,68,68,0.10)"
         icon="⚠"
-        sub={`${attackRate}% of all flows`}
+        sub={total > 0 ? `${attackRate}% of all flows`: "No classifications yet"}
         badge={attacks > 0 ? `${attackRate}%` : '—'}
         badgeClass="badgeThreat"
       />
@@ -110,8 +110,8 @@ export default function MetricCards({ metrics }) {
         color="#10B981"
         iconBg="rgba(16,185,129,0.10)"
         icon="✓"
-        sub={`${safeRate}% classified as benign`}
-        badge={`${safeRate}%`}
+        sub={total > 0 ? `${safeRate}% classified as benign`: "No classification yet"}
+        badge={total > 0 ? `${safeRate}%`: "-"}
         badgeClass="badgeSafe"
       />
       <TierCard metrics={metrics} />
