@@ -9,7 +9,6 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.165.2-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Vite](https://img.shields.io/badge/Vite-8.4.1-646CFF?logo=vite&logoColor=white)](https://vite.dev/)
 [![scikit--learn](https://img.shields.io/badge/scikit--learn-1.9.1-F7931E?logo=scikitlearn&logoColor=white)](https://scikit-learn.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 A full-stack research prototype that combines a React dashboard, a FastAPI inference service, and a context-aware machine-learning pipeline to classify precomputed IoT network-flow features.
 
