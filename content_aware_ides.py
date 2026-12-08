@@ -1,147 +1,205 @@
-import joblib
-import os
+"""Train the K-Means + Random Forest expert pipeline.
+
+The bundled 10,000-row sample is the default so a fresh clone can reproduce
+an end-to-end demonstration. Set DATASET_PATH to use a larger local dataset.
+"""
+from __future__ import annotations
+
 import json
-import pandas as pd
+import logging
+import os
+from pathlib import Path
+from typing import Dict, Tuple
+
+import joblib
 import numpy as np
+import pandas as pd
+import sklearn
+from sklearn.cluster import KMeans
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.cluster import KMeans
-from sklearn.metrics import accuracy_score
-from typing import Dict, Tuple, List
-import logging
 
-# Configure logging
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
+PROJECT_DIR = Path(__file__).resolve().parent
+DEFAULT_DATASET = PROJECT_DIR / "frontend" / "public" / "dataset.csv"
+MODELS_DIR = PROJECT_DIR / "models"
+FEATURE_COUNT = 39
+RANDOM_STATE = 42
+TEST_SIZE = 0.20
+SAMPLE_SIZE = 50_000
+
+
 def load_and_preprocess_data(
-    file_path: str, sample_size: int = 50000
+    file_path: str | Path, sample_size: int = SAMPLE_SIZE
 ) -> Tuple[pd.DataFrame, np.ndarray, Dict[str, int]]:
-    """Load data and encode BENIGN as class 0, with attacks starting at 1."""
-    logger.info("Loading and preparing data...")
-    df = pd.read_csv(file_path)
-    df = df.sample(n=min(sample_size, len(df)), random_state=42)
-    df = df.dropna()
+    """Load 39 numeric features, remove invalid rows, and encode BENIGN as 0."""
+    path = Path(file_path).expanduser()
+    if not path.is_absolute():
+        path = PROJECT_DIR / path
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"Dataset not found: {path}. Set DATASET_PATH or use the bundled sample at "
+            "frontend/public/dataset.csv."
+        )
 
-    target_col = df.columns[-1]
-    X = df.drop(columns=[target_col])
-    y = df[target_col].astype(str).str.strip().str.upper()
-    X_numeric = X.select_dtypes(include=[np.number])
+    logger.info("Loading dataset: %s", path)
+    df = pd.read_csv(path)
+    if df.empty:
+        raise ValueError("The dataset is empty.")
 
-    classes = sorted(y.unique())
-    if "BENIGN" not in classes:
-        raise ValueError("The training dataset must contain a BENIGN label.")
+    target_col = "Label" if "Label" in df.columns else df.columns[-1]
+    feature_cols = [column for column in df.columns if column != target_col]
+    if len(feature_cols) != FEATURE_COUNT:
+        raise ValueError(
+            f"Expected {FEATURE_COUNT} feature columns plus one label column; "
+            f"found {len(feature_cols)} features and target '{target_col}'."
+        )
+
+    X = df[feature_cols].apply(pd.to_numeric, errors="coerce")
+    X = X.replace([np.inf, -np.inf], np.nan)
+    labels = df[target_col].astype("string").str.strip().str.upper()
+    valid = X.notna().all(axis=1) & labels.notna() & labels.ne("")
+    X = X.loc[valid].astype(np.float64)
+    labels = labels.loc[valid]
+
+    if sample_size and len(X) > sample_size:
+        sampled_index = X.sample(n=sample_size, random_state=RANDOM_STATE).index
+        X = X.loc[sampled_index]
+        labels = labels.loc[sampled_index]
+
+    counts = labels.value_counts()
+    rare = counts[counts < 2]
+    if not rare.empty:
+        raise ValueError(
+            "Every label needs at least two valid examples for a stratified train/test split. "
+            f"Rare labels: {rare.to_dict()}. Use a larger dataset."
+        )
+    if "BENIGN" not in set(labels):
+        raise ValueError("The dataset must contain a BENIGN label.")
 
     label_mapping = {"BENIGN": 0}
-    for label in classes:
-        if label != "BENIGN":
-            label_mapping[label] = len(label_mapping)
-
-    y_encoded = y.map(label_mapping).to_numpy(dtype=np.int64)
+    for label in sorted(set(labels) - {"BENIGN"}):
+        label_mapping[label] = len(label_mapping)
+    y = labels.map(label_mapping).to_numpy(dtype=np.int64)
 
     logger.info(
-        f"Dataset loaded: {len(df)} samples, "
-        f"{len(X_numeric.columns)} features, target: {target_col}"
+        "Prepared %s valid rows, %s features, %s classes. Removed %s invalid rows.",
+        len(X), X.shape[1], len(label_mapping), len(df) - len(X),
     )
-    logger.info("BENIGN is encoded as class 0.")
-    return X_numeric, y_encoded, label_mapping
+    return X, y, label_mapping
 
-def train_baseline_model(X_train: np.ndarray, X_test: np.ndarray, y_train: np.ndarray, y_test: np.ndarray) -> RandomForestClassifier:
-    """Train and evaluate baseline Random Forest model."""
-    logger.info("Training baseline model...")
-    baseline_model = RandomForestClassifier(n_estimators=100, random_state=42, n_jobs=-1)
-    baseline_model.fit(X_train, y_train)
-    baseline_pred = baseline_model.predict(X_test)
-    baseline_acc = accuracy_score(y_test, baseline_pred) * 100
-    logger.info(f"Baseline Accuracy: {baseline_acc:.2f}%")
-    return baseline_model
 
-def create_context_aware_system(X_train_scaled: np.ndarray, y_train: np.ndarray, X_test_scaled: np.ndarray, y_test: np.ndarray) -> Tuple[KMeans, Dict[int, RandomForestClassifier], float]:
-    """Create context-aware system with K-means clustering and expert models."""
-    logger.info("Creating context-aware system with 3 device contexts...")
+def binary_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> Dict[str, float]:
+    """Evaluate benign-vs-attack performance using the fixed BENIGN=0 mapping."""
+    truth = (np.asarray(y_true) != 0).astype(int)
+    pred = (np.asarray(y_pred) != 0).astype(int)
+    return {
+        "accuracy": float(accuracy_score(truth, pred)),
+        "precision": float(precision_score(truth, pred, zero_division=0)),
+        "recall": float(recall_score(truth, pred, zero_division=0)),
+        "f1": float(f1_score(truth, pred, zero_division=0)),
+    }
 
-    kmeans = KMeans(n_clusters=3, random_state=42, n_init=10)
-    train_contexts = kmeans.fit_predict(X_train_scaled)
-    test_contexts = kmeans.predict(X_test_scaled)
 
-    context_models = {}
+def train_models(X_train: np.ndarray, y_train: np.ndarray):
+    """Fit a global baseline, K-Means router, and three context experts."""
+    baseline = RandomForestClassifier(
+        n_estimators=100, random_state=RANDOM_STATE, n_jobs=-1
+    )
+    baseline.fit(X_train, y_train)
+
+    router = KMeans(n_clusters=3, random_state=RANDOM_STATE, n_init=10)
+    train_contexts = router.fit_predict(X_train)
+
+    experts = {}
     for context_id in range(3):
-        logger.info(f"Training expert model for context {context_id}...")
-        X_train_context = X_train_scaled[train_contexts == context_id]
-        y_train_context = y_train[train_contexts == context_id]
+        mask = train_contexts == context_id
+        if not np.any(mask):
+            raise RuntimeError(f"K-Means produced an empty training cluster: {context_id}.")
+        expert = RandomForestClassifier(
+            n_estimators=100, random_state=RANDOM_STATE, n_jobs=-1
+        )
+        expert.fit(X_train[mask], y_train[mask])
+        experts[context_id] = expert
+        logger.info("Trained expert %s on %s rows.", context_id, int(mask.sum()))
 
-        if len(y_train_context) > 0:
-            rf = RandomForestClassifier(n_estimators=100, random_state=42, n_jobs=-1)
-            rf.fit(X_train_context, y_train_context)
-            context_models[context_id] = rf
-        else:
-            logger.warning(f"No training data for context {context_id}")
+    return baseline, router, experts
 
-    # Evaluate
-    y_pred_context = np.zeros_like(y_test)
+
+def predict_context_aware(X: np.ndarray, router, experts) -> Tuple[np.ndarray, np.ndarray]:
+    contexts = router.predict(X).astype(int)
+    predictions = np.empty(len(X), dtype=np.int64)
     for context_id in range(3):
-        mask = (test_contexts == context_id)
-        if np.sum(mask) > 0 and context_id in context_models:
-            X_test_mask = X_test_scaled[mask]
-            y_pred_context[mask] = context_models[context_id].predict(X_test_mask)
+        mask = contexts == context_id
+        if np.any(mask):
+            expert = experts.get(context_id)
+            if expert is None:
+                raise RuntimeError(f"Missing expert model for context {context_id}.")
+            predictions[mask] = expert.predict(X[mask]).astype(np.int64)
+    return predictions, contexts
 
-    context_acc = accuracy_score(y_test, y_pred_context) * 100
-    logger.info(f"Context-Aware Accuracy: {context_acc:.2f}%")
-    return kmeans, context_models, context_acc
 
-def save_models(models_dir: str, scaler: StandardScaler, kmeans: KMeans, context_models: Dict[int, RandomForestClassifier]) -> None:
-    """Save trained models to disk."""
-    os.makedirs(models_dir, exist_ok=True)
+def main() -> None:
+    dataset_path = os.getenv("DATASET_PATH", str(DEFAULT_DATASET))
+    X, y, label_mapping = load_and_preprocess_data(dataset_path)
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=TEST_SIZE, random_state=RANDOM_STATE, stratify=y
+    )
 
-    joblib.dump(kmeans, os.path.join(models_dir, 'kmeans_router.joblib'))
-    logger.info("Saved K-Means Router")
-
-    for context_id, model in context_models.items():
-        joblib.dump(model, os.path.join(models_dir, f'expert_model_{context_id}.joblib'))
-        logger.info(f"Saved Expert Model {context_id}")
-
-    joblib.dump(scaler, os.path.join(models_dir, 'scaler.joblib'))
-    logger.info("Saved Scaler")
-
-def main():
-    # Configuration
-    data_path = os.getenv("DATASET_PATH", "data/dataset.csv")
-    models_dir = 'models'
-
-    # Load and preprocess
-    X_numeric, y_encoded, label_mapping = load_and_preprocess_data(data_path)
-
-    # Split data
-    X_train, X_test, y_train, y_test = train_test_split(X_numeric, y_encoded, test_size=0.2, random_state=42)
-
-    # Scale features
     scaler = StandardScaler()
     X_train_scaled = scaler.fit_transform(X_train)
     X_test_scaled = scaler.transform(X_test)
 
-    # Baseline model
-    baseline_model = train_baseline_model(X_train_scaled, X_test_scaled, y_train, y_test)
+    logger.info("Training baseline and context-aware models...")
+    baseline, router, experts = train_models(X_train_scaled, y_train)
+    baseline_pred = baseline.predict(X_test_scaled)
+    context_pred, test_contexts = predict_context_aware(X_test_scaled, router, experts)
 
-    # Context-aware system
-    kmeans, context_models, context_acc = create_context_aware_system(X_train_scaled, y_train, X_test_scaled, y_test)
+    baseline_scores = binary_metrics(y_test, baseline_pred)
+    context_scores = binary_metrics(y_test, context_pred)
+    logger.info("Holdout split: %s train / %s test rows", len(X_train), len(X_test))
+    logger.info("Global Random Forest baseline: %s", baseline_scores)
+    logger.info("K-Means + expert pipeline: %s", context_scores)
+    logger.info(
+        "Accuracy difference (context-aware minus baseline): %.4f percentage points",
+        (context_scores["accuracy"] - baseline_scores["accuracy"]) * 100,
+    )
 
-    # Results
-    baseline_acc = accuracy_score(y_test, baseline_model.predict(X_test_scaled)) * 100
-    improvement = context_acc - baseline_acc
+    MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    joblib.dump(scaler, MODELS_DIR / "scaler.joblib")
+    joblib.dump(router, MODELS_DIR / "kmeans_router.joblib")
+    joblib.dump(baseline, MODELS_DIR / "baseline_model.joblib")
+    for context_id, expert in experts.items():
+        joblib.dump(expert, MODELS_DIR / f"expert_model_{context_id}.joblib")
 
-    logger.info("=== RESEARCH RESULTS ===")
-    if improvement > 0:
-        logger.info(f"SUCCESS! Context-Aware model beat baseline by {improvement:.2f}%")
-    else:
-        logger.info(f"Context-Aware scored {improvement:.2f}% compared to baseline")
-
-    # Save models
-    save_models(models_dir, scaler, kmeans, context_models)
-    with open(os.path.join(models_dir, "label_mapping.json"), "w", encoding="utf-8") as f:
+    with (MODELS_DIR / "label_mapping.json").open("w", encoding="utf-8") as f:
         json.dump(label_mapping, f, indent=2, sort_keys=True)
-    logger.info("Saved label mapping.")
-    logger.info("All models saved successfully! AI is ready for deployment.")
+    metadata = {
+        "feature_columns": list(X.columns),
+        "feature_count": FEATURE_COUNT,
+        "label_column": "Label",
+        "benign_label": "BENIGN",
+        "benign_class_id": 0,
+        "cluster_count": 3,
+        "sample_rows_used": int(len(X)),
+        "train_rows": int(len(X_train)),
+        "test_rows": int(len(X_test)),
+        "random_state": RANDOM_STATE,
+        "test_size": TEST_SIZE,
+        "scikit_learn_version": sklearn.__version__,
+        "baseline_metrics": baseline_scores,
+        "context_aware_metrics": context_scores,
+    }
+    with (MODELS_DIR / "model_metadata.json").open("w", encoding="utf-8") as f:
+        json.dump(metadata, f, indent=2)
+
+    logger.info("Saved model artifacts and metadata to %s", MODELS_DIR)
+    logger.info("Restart the FastAPI process so it loads the new artifacts.")
+
 
 if __name__ == "__main__":
     main()

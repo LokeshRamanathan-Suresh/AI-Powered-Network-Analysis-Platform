@@ -10,12 +10,13 @@ import LandingPage from './components/LandingPage'
 import styles from './App.module.css'
 
 const CTX_GROUPS = [
-  { label: 'CTX-0 · Camera',     cls: 'ctx0', color: '#3B82F6', device: 'Camera' },
-  { label: 'CTX-1 · Thermostat', cls: 'ctx1', color: '#F59E0B', device: 'Thermostat' },
-  { label: 'CTX-2 · Smart Lock', cls: 'ctx2', color: '#8B5CF6', device: 'Smart Lock' },
+  { label: 'Cluster 0', cls: 'ctx0', color: '#3B82F6', device: 'Cluster 0' },
+  { label: 'Cluster 1', cls: 'ctx1', color: '#F59E0B', device: 'Cluster 1' },
+  { label: 'Cluster 2', cls: 'ctx2', color: '#8B5CF6', device: 'Cluster 2' },
 ]
 
-const API_URL = 'http://localhost:8000/inspect'
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '')
+const API_URL = `${API_BASE_URL}/inspect`
 
 function pad(n) { return String(n).padStart(4, '0') }
 
@@ -41,6 +42,9 @@ export default function App({ authConfigured = false }) {
   const [ctxCounts, setCtxCounts]     = useState([0, 0, 0])
   const [running, setRunning]         = useState(false)
   const [apiOnline, setApiOnline]     = useState(null)
+  const [inferenceMode, setInferenceMode] = useState(null)
+  const [apiError, setApiError] = useState('')
+  const [datasetError, setDatasetError] = useState('')
   const [sessionStart, setSessionStart] = useState(null)
   const [attackTypes, setAttackTypes] = useState({})  // { "DDoS Flood": 3, ... }
 
@@ -51,147 +55,130 @@ export default function App({ authConfigured = false }) {
 
   useEffect(() => { rowsRef.current = rows }, [rows])
 
-  // Load CSV dataset
+  // Load only finite 39-feature rows from the bundled CSV sample.
   useEffect(() => {
     fetch('/dataset.csv')
-      .then(r => r.text())
+      .then(async response => {
+        if (!response.ok) throw new Error(`Dataset request failed (${response.status}).`)
+        return response.text()
+      })
       .then(text => {
-        const lines = text.split('\n')
+        const lines = text.trim().split(/\r?\n/)
         const data = []
         for (let i = 1; i < lines.length; i++) {
-          const row = lines[i].split(',').map(v => Number(v.trim()))
-          if (row.length >= 39 && !isNaN(row[0])) data.push(row.slice(0, 39))
+          const rawValues = lines[i].split(',')
+          const features = rawValues.slice(0, 39).map(value => Number(value.trim()))
+          const hasCompleteFeatureRow = rawValues.length === 40 &&
+            rawValues.slice(0, 39).every(value => value.trim() !== '')
+          if (hasCompleteFeatureRow && features.length === 39 && features.every(Number.isFinite) && rawValues[39].trim()) {
+            data.push(features)
+          }
         }
-        setTrafficData(data.length ? data : [[...Array(39)].map(() => 0)])
+        if (!data.length) throw new Error('The bundled CSV contains no valid 39-feature rows.')
+        setTrafficData(data)
+        setDatasetError('')
       })
-      .catch(() => setTrafficData([[...Array(39)].map((_, i) => i * 0.01)]))
+      .catch(error => {
+        setTrafficData([])
+        setDatasetError(error.message || 'Could not load the bundled demonstration dataset.')
+      })
   }, [])
 
-  // Check API health
+  // Discover whether the backend has trained models or is in explicit demo mode.
   useEffect(() => {
-    fetch('http://localhost:8000/health')
-      .then(r => r.ok ? setApiOnline(true) : setApiOnline(false))
-      .catch(() => setApiOnline(false))
+    fetch(`${API_BASE_URL}/health`)
+      .then(async response => {
+        if (!response.ok) throw new Error(`API health check failed (${response.status}).`)
+        return response.json()
+      })
+      .then(health => {
+        setApiOnline(true)
+        setInferenceMode(health.inference_mode || (health.models_loaded ? 'model' : 'simulation'))
+        setApiError('')
+      })
+      .catch(error => {
+        setApiOnline(false)
+        setInferenceMode(null)
+        setApiError(error.message || 'Could not connect to the FastAPI backend.')
+      })
   }, [])
 
   const processPacket = useCallback(async () => {
     if (!trafficData.length) return
     const packet = trafficData[indexRef.current % trafficData.length]
     const ip = `192.168.${Math.floor(indexRef.current / 50) + 1}.${(indexRef.current % 50) + 10}`
-
-    const simulatedCtxIdx = indexRef.current % 3
     indexRef.current++
     pktIdRef.current++
 
-    let isAttack    = false
-    let ctxIdx      = simulatedCtxIdx
-    let mitigation  = 'TRAFFIC ALLOWED'
-    let explanation = 'Normal benign IoT device behavior'
-    let confidence  = ''
-    let threatLevel = 'safe'        // 'safe' | 'look_into_it' | 'blocked' | 'isolated'
-    let attackType  = null
-
+    let data
     try {
-      const res = await fetch(API_URL, {
+      const response = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ source_ip: ip, features: packet }),
       })
-
-      if (res.status === 403) {
-        isAttack    = true
-        threatLevel = 'isolated'
-        mitigation  = 'ISOLATED — PERMANENTLY BLOCKED'
-        explanation = `IP ${ip} permanently isolated by AI-Powered Network Analysis Platform firewall.`
-      } else {
-        const data  = await res.json()
-        isAttack    = Boolean(data['Is Attack'])
-        ctxIdx      = simulatedCtxIdx
-        mitigation  = data['Mitigation']   || (isAttack ? 'BLOCKED BY FIREWALL' : 'TRAFFIC ALLOWED')
-        explanation = data['Explanation']  || explanation
-        confidence  = data['Confidence']   || ''
-        threatLevel = data['Threat Level'] || (isAttack ? 'blocked' : 'safe')
-        attackType  = data['Attack Type']  || null
+      data = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        const message = typeof data.detail === 'string' ? data.detail : `Inspection failed (${response.status}).`
+        throw new Error(message)
       }
+      if (typeof data['Is Attack'] !== 'boolean') {
+        throw new Error('The API response did not include a valid classification. No event was recorded.')
+      }
+      const contextId = Number(data['Device Context'])
+      if (!Number.isInteger(contextId) || contextId < 0 || contextId > 2) {
+        throw new Error('The API returned an invalid cluster ID. No event was recorded.')
+      }
+
+      const isAttack = data['Is Attack']
+      const ctxIdx = contextId
+      const threatLevel = data['Threat Level'] || (isAttack ? 'look_into_it' : 'safe')
+      const mitigation = data['Mitigation'] || 'No application action'
+      const explanation = data['Explanation'] || 'No explanation was returned by the API.'
+      const confidence = data['Class Probability'] || ''
+      const attackType = data['Attack Type'] || null
+      const mode = data['Inference Mode']
+      if (!['model', 'simulation'].includes(mode)) {
+        throw new Error('The API did not identify its inference mode. No event was recorded.')
+      }
+      if (typeof data['Class Probability'] !== 'string') {
+        throw new Error('The API response did not include the class probability. No event was recorded.')
+      }
+
       setApiOnline(true)
-    } catch {
-      setApiOnline(false)
-      // ── Enterprise offline simulation ──────────────────────────────────────
-      // 30% of packets are attacks, 70% are benign
-      isAttack = Math.random() < 0.30
+      setInferenceMode(mode)
+      setApiError('')
 
-      if (isAttack) {
-        // Realistic attack confidence distribution:
-        // Look Into It : 70-84.9% confidence (35% of attacks)
-        // Blocked      : 85-91.9% confidence (40% of attacks)
-        // Isolated     : 92-99.9% confidence (25% of attacks)
-        const r = Math.random()
-        if (r < 0.35) {
-          // Look Into It — low-to-mid confidence attack signal
-          const conf = (70 + Math.random() * 14.9)
-          confidence  = `${conf.toFixed(1)}%`
-          threatLevel = 'look_into_it'
-          mitigation  = 'UNDER REVIEW — Anomaly Flagged'
-          explanation = 'Suspicious traffic pattern detected with moderate confidence. Requires analyst review before automated action.'
-        } else if (r < 0.75) {
-          // Blocked — high confidence attack
-          const conf = (85 + Math.random() * 6.9)
-          confidence  = `${conf.toFixed(1)}%`
-          threatLevel = 'blocked'
-          mitigation  = 'BLOCKED — Malicious Signature Confirmed'
-          explanation = 'High-confidence malicious traffic signature detected. Firewall rule applied and source IP blacklisted.'
-        } else {
-          // Isolated — critical confidence attack
-          const conf = (92 + Math.random() * 7.9)
-          confidence  = `${conf.toFixed(1)}%`
-          threatLevel = 'isolated'
-          mitigation  = 'ISOLATED — Critical Threat Neutralized'
-          explanation = 'Critical-confidence attack confirmed. Device isolated from network segment. Incident response initiated.'
-        }
-      } else {
-        // Benign traffic — enterprise rule: < 85% confidence flags for review
-        const conf = (74 + Math.random() * 25.9)
-        confidence = `${conf.toFixed(1)}%`
-        if (conf < 85) {
-          threatLevel = 'look_into_it'
-          mitigation  = 'UNDER REVIEW — Low Confidence'
-          explanation = `Model confidence is below enterprise threshold (${conf.toFixed(1)}%). Traffic appears benign but requires analyst verification.`
-        } else {
-          threatLevel = 'safe'
-          mitigation  = 'TRAFFIC ALLOWED'
-          explanation = 'Traffic pattern matches known benign IoT device behavior. All protocol fields within normal parameters.'
-        }
-      }
-    }
+      const now = new Date()
+      const ts = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`
+      const id = `FLOW-${pad(pktIdRef.current)}`
 
-    const now = new Date()
-    const ts  = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`
-    const id  = `PKT-${pad(pktIdRef.current)}`
+      setMetrics(current => ({
+        total: current.total + 1,
+        attacks: current.attacks + (isAttack ? 1 : 0),
+        safe: current.safe + (isAttack ? 0 : 1),
+        look: current.look + (threatLevel === 'look_into_it' ? 1 : 0),
+        blocked: current.blocked + (threatLevel === 'blocked' ? 1 : 0),
+        isolated: current.isolated + (threatLevel === 'isolated' ? 1 : 0),
+      }))
+      setCtxCounts(counts => counts.map((value, index) => index === ctxIdx ? value + 1 : value))
+      if (attackType) setAttackTypes(current => ({ ...current, [attackType]: (current[attackType] || 0) + 1 }))
 
-    setMetrics(m => ({
-      total:    m.total + 1,
-      attacks:  m.attacks + (isAttack ? 1 : 0),
-      safe:     m.safe + (isAttack ? 0 : 1),
-      look:     m.look     + (threatLevel === 'look_into_it' ? 1 : 0),
-      blocked:  m.blocked  + (threatLevel === 'blocked'      ? 1 : 0),
-      isolated: m.isolated + (threatLevel === 'isolated'     ? 1 : 0),
-    }))
-    setCtxCounts(c => c.map((v, i) => i === ctxIdx ? v + 1 : v))
-
-    if (attackType) {
-      setAttackTypes(a => ({ ...a, [attackType]: (a[attackType] || 0) + 1 }))
-    }
-
-    setRows(r => [
-      { id, ts, ctx: CTX_GROUPS[ctxIdx], isAttack, threatLevel, mitigation, ip, confidence, explanation, attackType, key: Date.now() },
-      ...r.slice(0, 99),
-    ])
-
-    if (isAttack) {
-      setAlerts(a => [
-        { id, ctx: CTX_GROUPS[ctxIdx].label, explanation, mitigation, threatLevel, ts },
-        ...a.slice(0, 29),
+      setRows(current => [
+        { id, ts, ctx: CTX_GROUPS[ctxIdx], isAttack, threatLevel, mitigation, ip, confidence, explanation, attackType, inferenceMode: mode, key: Date.now() },
+        ...current.slice(0, 99),
       ])
+      if (isAttack) {
+        setAlerts(current => [
+          { id, ctx: CTX_GROUPS[ctxIdx].label, explanation, mitigation, threatLevel, ts },
+          ...current.slice(0, 29),
+        ])
+      }
+    } catch (error) {
+      // Never convert an API error or unavailable backend into a SAFE verdict.
+      setApiError(error.message || 'Packet inspection failed. No classification was recorded.')
+      if (error instanceof TypeError) setApiOnline(false)
+      else setApiOnline(true)
     }
   }, [trafficData])
 
@@ -227,7 +214,7 @@ export default function App({ authConfigured = false }) {
   const handleExport = () => {
     const current = rowsRef.current
     if (!current.length) { alert('No events to export yet. Start the inspection first.'); return }
-    const header = ['Timestamp','Packet ID','Source IP','Device','Verdict','Threat Level','Attack Type','Mitigation','Confidence','Explanation']
+    const header = ['Timestamp','Flow ID','Source IP','Cluster','Predicted Label','Application Status','Attack Type','Application Note','Class Probability','Explanation']
     const csvRows = current.map(r => [
       r.ts, r.id, r.ip, r.ctx.device,
       r.isAttack ? 'ATTACK' : 'SAFE',
@@ -271,12 +258,12 @@ export default function App({ authConfigured = false }) {
 
         {/* Hero Banner */}
         <header className={styles.hero}>
-          <div className={styles.heroTag}>AI-Powered Network Analysis Platform · COMMAND CENTER</div>
+          <div className={styles.heroTag}>AI-Powered Network Analysis Platform · RESEARCH DEMO</div>
           <h1 className={styles.heroTitle}>
-            Real-Time IoT Threat<br />Intelligence Platform
+            IoT Network Traffic<br />Analysis Dashboard
           </h1>
           <p className={styles.heroSub}>
-            K-Means Context Routing · Random Forest Classification · Explainable AI Verdicts
+            K-Means Cluster Routing · Random Forest Classification · 39 Numerical Flow Features
           </p>
           <div className={styles.heroDevices}>
             {CTX_GROUPS.map(g => (
@@ -287,6 +274,14 @@ export default function App({ authConfigured = false }) {
             ))}
           </div>
         </header>
+
+        {(apiError || datasetError || inferenceMode === 'simulation') && (
+          <div role={apiError || datasetError ? 'alert' : 'status'} style={{ margin: '16px 0', padding: '12px 16px', borderRadius: 10, border: '1px solid rgba(245,158,11,0.35)', background: 'rgba(245,158,11,0.08)', color: 'var(--text-primary)' }}>
+            {datasetError && <div><strong>Dataset:</strong> {datasetError}</div>}
+            {apiError && <div><strong>API:</strong> {apiError}</div>}
+            {!apiError && !datasetError && inferenceMode === 'simulation' && <div><strong>Simulation mode:</strong> No trained model artifacts were loaded. The backend demo responses are randomized and are not machine-learning predictions. Run <code>python content_aware_ides.py</code> and restart the API to enable model inference.</div>}
+          </div>
+        )}
 
         <MetricCards metrics={metrics} />
 
@@ -302,6 +297,7 @@ export default function App({ authConfigured = false }) {
           attackTypes={attackTypes}
           sessionStart={sessionStart}
           apiOnline={apiOnline}
+          inferenceMode={inferenceMode}
         />
 
       </main>

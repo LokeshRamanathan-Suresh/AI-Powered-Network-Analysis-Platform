@@ -59,15 +59,16 @@ function KpiTile({ label, value, sub, color }) {
 }
 
 // ── Main Component ─────────────────────────────────────────────────────────
-export default function SessionIntelligence({ metrics, attackTypes, sessionStart, apiOnline }) {
+export default function SessionIntelligence({ metrics, attackTypes, sessionStart, apiOnline, inferenceMode }) {
   const { total = 0, attacks = 0, safe = 0, look = 0, blocked = 0, isolated = 0 } = metrics
 
   // Detection rate
   const detectionRate  = total > 0 ? (attacks / total * 100) : 0
-  const safeRate       = total > 0 ? (safe    / total * 100) : 0
-  const blockedRate    = attacks > 0 ? (blocked  / attacks * 100) : 0
-  const isolatedRate   = attacks > 0 ? (isolated / attacks * 100) : 0
-  const lookRate       = attacks > 0 ? (look     / attacks * 100) : 0
+  const safeRate       = total > 0 ? (safe / total * 100) : 0
+  const tierTotal      = look + blocked + isolated
+  const lookRate       = tierTotal > 0 ? (look / tierTotal * 100) : 0
+  const blockedRate    = tierTotal > 0 ? (blocked / tierTotal * 100) : 0
+  const isolatedRate   = tierTotal > 0 ? (isolated / tierTotal * 100) : 0
 
   // Top attack types sorted
   const topAttacks = useMemo(() => {
@@ -89,15 +90,15 @@ export default function SessionIntelligence({ metrics, attackTypes, sessionStart
       <div className={styles.sectionHeader}>
         <div className={styles.headerLeft}>
           <span className={styles.sectionTag}>Session Intelligence</span>
-          <h2 className={styles.sectionTitle}>Live Threat Analytics</h2>
+          <h2 className={styles.sectionTitle}>Session Classification Analytics</h2>
           <p className={styles.sectionSub}>
-            Real-time metrics computed from active inspection session
+            Session totals from successful API classifications
           </p>
         </div>
         <div className={styles.headerRight}>
           <div className={`${styles.statusPill} ${apiOnline ? styles.statusOnline : styles.statusOffline}`}>
             <span className={styles.statusDot} />
-            {apiOnline ? 'Engine Online' : 'Simulation Mode'}
+            {!apiOnline ? 'API Offline' : inferenceMode === 'model' ? 'Model Inference' : 'Simulation Mode'}
           </div>
         </div>
       </div>
@@ -106,75 +107,75 @@ export default function SessionIntelligence({ metrics, attackTypes, sessionStart
         {/* ── Left: KPI tiles ── */}
         <div className={styles.kpiGrid}>
           <KpiTile
-            label="Packets Inspected"
+            label="Flows Classified"
             value={total.toLocaleString()}
             color="#3B82F6"
             sub="total network events"
           />
           <KpiTile
-            label="Threats Detected"
+            label="Attack Labels Predicted"
             value={attacks.toLocaleString()}
             color="#EF4444"
-            sub={`${detectionRate.toFixed(1)}% detection rate`}
+            sub={`${detectionRate.toFixed(1)}% of classified flows`}
           />
           <KpiTile
-            label="Safe Cleared"
+            label="Benign Predictions"
             value={safe.toLocaleString()}
             color="#10B981"
-            sub={`${safeRate.toFixed(1)}% pass rate`}
+            sub={`${safeRate.toFixed(1)}% classified as benign`}
           />
           <KpiTile
-            label="Session Uptime"
+            label="Inspection Duration"
             value={sessionStart ? uptime : '—'}
             color="#8B5CF6"
-            sub={sessionStart ? 'monitoring active' : 'not started'}
+            sub={sessionStart ? 'sample inspection active' : 'not started'}
           />
         </div>
 
         {/* ── Center: Threat tier rings ── */}
         <div className={styles.tierPanel}>
-          <div className={styles.tierPanelTitle}>Threat Response Breakdown</div>
+          <div className={styles.tierPanelTitle}>Application Status Breakdown</div>
           <div className={styles.tierRings}>
             <div className={styles.ringItem}>
               <MiniRing value={lookRate}     color="#F59E0B" />
               <div className={styles.ringLabel} style={{ color: '#F59E0B' }}>Look Into It</div>
               <div className={styles.ringCount}>{look.toLocaleString()}</div>
-              <div className={styles.ringDesc}>Flagged for review — low-severity anomaly</div>
+              <div className={styles.ringDesc}>Recorded for application-level review</div>
             </div>
             <div className={styles.ringItem}>
               <MiniRing value={blockedRate}  color="#EF4444" />
               <div className={styles.ringLabel} style={{ color: '#EF4444' }}>Blocked</div>
               <div className={styles.ringCount}>{blocked.toLocaleString()}</div>
-              <div className={styles.ringDesc}>Firewall rule enforced — connection dropped</div>
+              <div className={styles.ringDesc}>Source added to the in-memory application blocklist</div>
             </div>
             <div className={styles.ringItem}>
               <MiniRing value={isolatedRate} color="#8B5CF6" />
               <div className={styles.ringLabel} style={{ color: '#8B5CF6' }}>Isolated</div>
               <div className={styles.ringCount}>{isolated.toLocaleString()}</div>
-              <div className={styles.ringDesc}>Device quarantined — critical threat level</div>
+              <div className={styles.ringDesc}>Source added to the in-memory application isolation list</div>
             </div>
           </div>
 
           {/* Tier legend bar */}
           <div className={styles.tierBarSection}>
-            <div className={styles.tierBarLabel}>Attack severity distribution</div>
+            <div className={styles.tierBarLabel}>Application status distribution</div>
             <div className={styles.tierBar}>
               {lookRate     > 0 && <div style={{ width: `${lookRate}%`,     background: '#F59E0B', height: '100%', borderRadius: '2px' }} />}
               {blockedRate  > 0 && <div style={{ width: `${blockedRate}%`,  background: '#EF4444', height: '100%', borderRadius: '2px' }} />}
               {isolatedRate > 0 && <div style={{ width: `${isolatedRate}%`, background: '#8B5CF6', height: '100%', borderRadius: '2px' }} />}
-              {attacks === 0    && <div style={{ width: '100%', background: 'var(--border)', height: '100%', borderRadius: '2px' }} />}
+              {tierTotal === 0 && <div style={{ width: '100%', background: 'var(--border)', height: '100%', borderRadius: '2px' }} />}
             </div>
           </div>
         </div>
 
         {/* ── Right: Attack type leaderboard ── */}
         <div className={styles.attackPanel}>
-          <div className={styles.attackPanelTitle}>Attack Type Frequency</div>
+          <div className={styles.attackPanelTitle}>Predicted Attack-Label Frequency</div>
           {topAttacks.length === 0 ? (
             <div className={styles.noAttacks}>
               <span className={styles.noAttacksIcon}>🛡</span>
-              <div>No threats detected yet</div>
-              <div className={styles.noAttacksSub}>Start inspection to collect threat intelligence</div>
+              <div>No attack labels returned yet</div>
+              <div className={styles.noAttacksSub}>Start inspection to process the bundled feature sample</div>
             </div>
           ) : (
             <div className={styles.attackList}>
@@ -204,7 +205,7 @@ export default function SessionIntelligence({ metrics, attackTypes, sessionStart
           <div className={styles.catContent}>
             <div className={styles.catTitle}>Look Into It</div>
             <div className={styles.catDesc}>
-              Low-confidence anomaly detected. Traffic is flagged for human analyst review. Device remains operational but is placed under enhanced monitoring. Confidence threshold: 65–78%.
+              The model result is recorded for review. This is an application status and does not enable external monitoring or network enforcement.
             </div>
           </div>
           <div className={styles.catCount}>{look.toLocaleString()}</div>
@@ -214,7 +215,7 @@ export default function SessionIntelligence({ metrics, attackTypes, sessionStart
           <div className={styles.catContent}>
             <div className={styles.catTitle}>Blocked</div>
             <div className={styles.catDesc}>
-              High-confidence malicious signature confirmed. IP is blacklisted and all traffic is immediately dropped at the firewall. Device connectivity to attacker is severed. Confidence threshold: 78–92%.
+              The model probability crossed the prototype block threshold. The source IP is recorded in an in-memory application blocklist; no external firewall rule is changed.
             </div>
           </div>
           <div className={styles.catCount}>{blocked.toLocaleString()}</div>
@@ -224,7 +225,7 @@ export default function SessionIntelligence({ metrics, attackTypes, sessionStart
           <div className={styles.catContent}>
             <div className={styles.catTitle}>Isolated</div>
             <div className={styles.catDesc}>
-              Critical threat level. Device is removed from the network segment entirely. All inbound and outbound connections are severed pending incident response. Confidence threshold: ≥92%.
+              The model probability crossed the prototype isolation threshold. The source IP is recorded in an in-memory isolation set; network traffic is not physically disconnected.
             </div>
           </div>
           <div className={styles.catCount}>{isolated.toLocaleString()}</div>

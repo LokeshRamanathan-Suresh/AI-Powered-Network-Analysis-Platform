@@ -1,18 +1,15 @@
 # Model Artifacts
 
-This directory contains the machine-learning artifacts used by the AI-Powered Network Analysis Platform FastAPI backend.
+Run `python content_aware_ides.py` from the repository root to generate the local model files.
 
-## Required artifacts
+Required by the API:
 
-- `scaler.joblib` — feature standardization.
-- `kmeans_router.joblib` — routes traffic to an expert model.
-- `expert_model_0.joblib` — expert classifier 0.
-- `expert_model_1.joblib` — expert classifier 1.
-- `expert_model_2.joblib` — expert classifier 2.
-- `label_mapping.json` — maps model class IDs to traffic labels.
+- `scaler.joblib` — fitted feature scaler.
+- `kmeans_router.joblib` — fitted three-cluster router.
+- `expert_model_0.joblib`, `expert_model_1.joblib`, `expert_model_2.joblib` — one Random Forest expert per cluster.
+- `label_mapping.json` — training label-to-class mapping (`BENIGN` is class `0`).
+- `model_metadata.json` — ordered feature schema and training metadata.
 
-## Model availability
+The training script also saves `baseline_model.joblib` for holdout comparison in `evaluation.py`. All `.joblib` files are ignored by Git because they are generated locally and may depend on the installed scikit-learn version.
 
-The `.joblib` files are generated locally and excluded from Git because of their size. They must be generated using the project's training pipeline before running actual model inference.
-
-When the required artifacts are unavailable, the API may use its clearly identified simulation fallback. Simulation output must not be interpreted as a real model prediction.
+When required artifacts are missing or incompatible, the API reports `inference_mode: simulation`; simulation responses are randomized demonstrations, not model predictions.

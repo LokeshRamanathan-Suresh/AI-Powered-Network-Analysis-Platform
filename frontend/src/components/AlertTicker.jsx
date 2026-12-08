@@ -2,8 +2,8 @@ import styles from './AlertTicker.module.css'
 
 const TIER_LABELS = {
   look_into_it: '● REVIEW',
-  blocked:      '■ BLOCKED',
-  isolated:     '▲ ISOLATED',
+  blocked:      '■ APP BLOCKLIST',
+  isolated:     '▲ APP ISOLATION',
 }
 
 const TIER_COLORS = {
@@ -17,10 +17,10 @@ export default function AlertTicker({ alerts }) {
     return (
       <div className={styles.ticker}>
         <div className={styles.label}>
-          <span>🛡</span> THREAT FEED
+          <span>🛡</span> CLASSIFICATION ALERTS
         </div>
         <div className={styles.track}>
-          <span className={styles.noAlerts}>No threats detected — all systems nominal</span>
+          <span className={styles.noAlerts}>No attack labels predicted in completed sample classifications</span>
         </div>
       </div>
     )
@@ -42,7 +42,7 @@ export default function AlertTicker({ alerts }) {
   return (
     <div className={styles.ticker} style={{ '--ticker-color': tickerColor }}>
       <div className={styles.label}>
-        <span className={styles.blink}>⚠</span> LIVE THREATS
+        <span className={styles.blink}>⚠</span> ATTACK-LABEL ALERTS
       </div>
       <div className={styles.track}>
         <div className={styles.text} key={alerts.length}>

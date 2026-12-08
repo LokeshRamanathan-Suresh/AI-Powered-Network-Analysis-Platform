@@ -23,7 +23,7 @@ export default function AboutModal({ onClose }) {
               🤖 AI-Powered
             </span>
             <span className="tag" style={{ background: 'var(--green-dim)', color: 'var(--green)', border: '1px solid rgba(16,185,129,0.2)' }}>
-              ✓ Production-Grade
+              Research Prototype
             </span>
           </div>
 
@@ -33,11 +33,7 @@ export default function AboutModal({ onClose }) {
               Mission
             </h3>
             <p style={{ color: 'var(--text-secondary)', lineHeight: 1.7, fontSize: '0.95rem' }}>
-              AI-Powered Network Analysis Platform is a real-time <strong style={{ color: 'var(--text-primary)' }}>Cognitive IoT Intrusion Detection System (NIDS)</strong> that
-              leverages context-aware machine learning to protect IoT fleets.
-              Unlike traditional firewalls that treat all devices uniformly, AI-Powered Network Analysis Platform understands the
-              behavioral fingerprint of each device class — cameras, thermostats, smart locks — and
-              applies specialized expert models for unparalleled accuracy.
+              AI-Powered Network Analysis Platform is a research prototype for classifying precomputed IoT network-flow feature vectors. It uses a StandardScaler, a K-Means router with three unsupervised clusters, and one Random Forest expert per cluster. It does not capture live packets or enforce operating-system firewall rules.
             </p>
           </div>
 
@@ -48,10 +44,10 @@ export default function AboutModal({ onClose }) {
             </h3>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               {[
-                { step: '01', title: 'Traffic Capture', desc: 'Network packets from all IoT devices are captured at the edge in real time' },
-                { step: '02', title: 'K-Means Context Routing', desc: 'Unsupervised clustering groups incoming traffic into device-specific contexts (Camera / Thermostat / Smart Lock)' },
-                { step: '03', title: 'Expert Model Classification', desc: 'Each context group is evaluated by its dedicated Random Forest specialist (99%+ accuracy)' },
-                { step: '04', title: 'Verdict & Firewall Action', desc: 'Malicious IPs are instantly blacklisted; clean traffic passes through with full explainability' },
+                { step: '01', title: 'Feature Input', desc: 'The API receives a vector containing 39 finite numeric network-flow features.' },
+                { step: '02', title: 'K-Means Routing', desc: 'The scaler transforms the feature vector and K-Means assigns it to one of three learned clusters.' },
+                { step: '03', title: 'Expert Classification', desc: 'The Random Forest expert associated with the predicted cluster returns a dataset class label.' },
+                { step: '04', title: 'Result & Application State', desc: 'The API returns a label, class probability, rule-based explanation, and in-memory application status.' },
               ].map(({ step, title, desc }) => (
                 <div key={step} style={{
                   display: 'flex', gap: '14px', padding: '14px',
@@ -84,8 +80,8 @@ export default function AboutModal({ onClose }) {
                 { label: 'Backend', value: 'FastAPI + Python 3.11' },
                 { label: 'Frontend', value: 'React 19 + Vite' },
                 { label: 'Dataset', value: 'CIC-IoT-Dataset 2023' },
-                { label: 'Auth', value: 'Auth0 (Zero-Trust Identity)' },
-                { label: 'Explainability', value: 'SHAP Values + Confidence Scoring' },
+                { label: 'Auth', value: 'Optional Auth0 integration' },
+                { label: 'Explanation', value: 'Rule-based label descriptions' },
               ].map(({ label, value }) => (
                 <div key={label} style={{
                   padding: '10px 12px', background: 'var(--bg-surface)',
@@ -98,28 +94,26 @@ export default function AboutModal({ onClose }) {
             </div>
           </div>
 
-          {/* Performance */}
+          {/* Verified project characteristics */}
           <div>
             <h3 style={{ fontSize: '1rem', fontWeight: 700, marginBottom: '12px', color: 'var(--text-primary)' }}>
-              Measured Performance (712,311 Packets)
+              Project Characteristics
             </h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
               {[
-                { label: 'Accuracy', val: '99.03%', color: 'var(--blue)' },
-                { label: 'Precision', val: '99.77%', color: 'var(--green)' },
-                { label: 'Recall', val: '99.23%', color: 'var(--amber)' },
-                { label: 'F1-Score', val: '99.50%', color: 'var(--violet)' },
+                { label: 'Flow Features', val: '39', color: 'var(--blue)' },
+                { label: 'Clusters', val: '3', color: 'var(--green)' },
+                { label: 'Expert Models', val: '3', color: 'var(--amber)' },
               ].map(({ label, val, color }) => (
-                <div key={label} style={{
-                  textAlign: 'center', padding: '14px 8px',
-                  background: 'var(--bg-surface)', borderRadius: 'var(--radius)',
-                  border: '1px solid var(--border)'
-                }}>
+                <div key={label} style={{ textAlign: 'center', padding: '14px 8px', background: 'var(--bg-surface)', borderRadius: 'var(--radius)', border: '1px solid var(--border)' }}>
                   <div style={{ fontSize: '1.4rem', fontWeight: 800, color, fontFamily: 'var(--font-mono)' }}>{val}</div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{label}</div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px', textTransform: 'uppercase' }}>{label}</div>
                 </div>
               ))}
             </div>
+            <p style={{ marginTop: '10px', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+              Cluster IDs are unsupervised and should not be interpreted as camera, thermostat, or smart-lock identities. Model probabilities are not calibrated confidence estimates.
+            </p>
           </div>
 
           <button

@@ -46,8 +46,8 @@ function TierCard({ metrics }) {
   return (
     <div className={`${styles.card} ${styles.tierCard}`} id="metric-tiers">
       <div className={styles.tierHeader}>
-        <span className={styles.tierTitle}>Threat Classification</span>
-        <span className={styles.tierTotal}>{(look + blocked + isolated).toLocaleString()} threats</span>
+        <span className={styles.tierTitle}>Application Status Classification</span>
+        <span className={styles.tierTotal}>{(look + blocked + isolated).toLocaleString()} review/action statuses</span>
       </div>
 
       <div className={styles.tierRows}>
@@ -56,11 +56,11 @@ function TierCard({ metrics }) {
           <span className={styles.tierCount}>{look.toLocaleString()}</span>
         </div>
         <div className={styles.tierRow}>
-          <span className={`${styles.tierPill} ${styles.pillBlocked}`}>■ Blocked</span>
+          <span className={`${styles.tierPill} ${styles.pillBlocked}`}>■ App Blocklisted</span>
           <span className={styles.tierCount}>{blocked.toLocaleString()}</span>
         </div>
         <div className={styles.tierRow}>
-          <span className={`${styles.tierPill} ${styles.pillIsolated}`}>▲ Isolated</span>
+          <span className={`${styles.tierPill} ${styles.pillIsolated}`}>▲ App Isolated</span>
           <span className={styles.tierCount}>{isolated.toLocaleString()}</span>
         </div>
       </div>
@@ -83,34 +83,34 @@ export default function MetricCards({ metrics }) {
     <div className={styles.grid}>
       <Card
         id="metric-total"
-        label="Packets Inspected"
+        label="Flows Classified"
         value={total.toLocaleString()}
         color="#3B82F6"
         iconBg="rgba(59,130,246,0.10)"
         icon="📡"
-        sub="Total network events analyzed"
-        badge={total > 0 ? 'Live' : 'Idle'}
+        sub="Successful API classifications"
+        badge={total > 0 ? 'Active' : 'Idle'}
         badgeClass={total > 0 ? 'badgeLive' : 'badgeIdle'}
       />
       <Card
         id="metric-attacks"
-        label="Threats Detected"
+        label="Attack Labels Predicted"
         value={attacks.toLocaleString()}
         color="#EF4444"
         iconBg="rgba(239,68,68,0.10)"
         icon="⚠"
-        sub={`${attackRate}% of all traffic`}
+        sub={`${attackRate}% of all flows`}
         badge={attacks > 0 ? `${attackRate}%` : '—'}
         badgeClass="badgeThreat"
       />
       <Card
         id="metric-safe"
-        label="Safe Traffic"
+        label="Benign Predictions"
         value={safe.toLocaleString()}
         color="#10B981"
         iconBg="rgba(16,185,129,0.10)"
         icon="✓"
-        sub={`${safeRate}% pass rate`}
+        sub={`${safeRate}% classified as benign`}
         badge={`${safeRate}%`}
         badgeClass="badgeSafe"
       />

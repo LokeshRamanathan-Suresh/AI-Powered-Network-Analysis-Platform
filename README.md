@@ -1,123 +1,90 @@
 # AI-Powered Network Analysis Platform
 
-**A Context-Aware Machine Learning Framework for IoT Network Traffic Analysis**
+**A context-aware machine-learning prototype for IoT network-flow classification.**
 
-AI-Powered Network Analysis Platform is a full-stack research prototype that analyzes Internet of Things (IoT) network traffic using a context-aware machine learning architecture. It combines a React dashboard, a FastAPI backend, K-Means clustering, and context-specific Random Forest classifiers to identify potentially malicious network traffic.
+This repository contains a React dashboard and a FastAPI service that classify precomputed network-flow feature vectors. The machine-learning pipeline standardizes 39 numeric features, routes each row into one of three unsupervised K-Means clusters, and applies the corresponding Random Forest expert.
 
-The system uses 39 numerical network-flow features to classify traffic and generate threat information through an interactive dashboard.
+> **Fresh-clone behavior:** model binaries are not stored in Git. Train the models using the bundled sample before starting the API to get real model inference. Without those artifacts, the API runs an explicitly labelled randomized simulation mode.
 
-## Overview
+## What the project does
 
-IoT devices generate different network traffic patterns depending on their functionality. A single machine learning classifier may not represent these different behavioral patterns equally well.
+- Accepts 39 numeric network-flow features through a FastAPI endpoint.
+- Uses a fitted `StandardScaler` and three-cluster K-Means router.
+- Uses one Random Forest classifier per learned cluster.
+- Maps model class IDs to dataset labels (`BENIGN` is class `0`).
+- Returns the predicted label, cluster ID, class probability, and a rule-based explanation.
+- Provides a React dashboard for replaying a sample CSV and viewing the API results.
+- Compares a global Random Forest baseline with the context-aware pipeline on a deterministic holdout split.
 
-This project explores a context-aware approach in which network traffic is first assigned to a behavioral cluster using K-Means. The corresponding Random Forest expert model then performs classification for that cluster.
+## What it does not do
 
-The platform provides a web-based interface for exploring traffic, viewing detected threats, and inspecting model-generated classifications.
+- It does not capture packets from a live network interface or extract flow features from a packet capture.
+- The bundled dashboard data is a CSV demonstration sample, not a live network stream.
+- The application blacklist and isolation lists are in-memory state only. They do not change an operating-system firewall, block real network traffic, or enforce VLAN isolation.
+- The API explanation is rule-based text built around the predicted dataset label. SHAP is used only by the separate optional exploration script; it is not part of API inference.
+- Random Forest `predict_proba` values are class vote fractions, not calibrated probabilities or guaranteed security confidence scores.
+- K-Means cluster IDs are unsupervised labels. They do not inherently identify cameras, thermostats, locks, or other device types.
 
-## Key Features
-
-- **Context-Aware Classification:** Uses K-Means clustering to route network traffic into three behavioral contexts.
-- **Expert Machine Learning Models:** Uses three Random Forest classifiers for context-specific traffic classification.
-- **Feature Processing:** Processes 39 numerical network-flow features using a trained StandardScaler.
-- **Interactive Dashboard:** React-based interface for viewing traffic activity, threat statistics, and network analysis visualizations.
-- **REST API:** FastAPI backend for health checks, traffic statistics, and network-flow inspection.
-- **Threat Explanations:** Provides readable explanations and threat categories based on the classification result.
-- **IP Isolation State:** Maintains application-level IP blacklist and isolation state during execution.
-- **Evaluation Tools:** Includes scripts for model evaluation, data exploration, and confusion-matrix generation.
-
-## System Architecture
+## Architecture
 
 ```text
-             React + Vite Dashboard
-                       |
-                       | REST API
-                       |
-                FastAPI Backend
-                       |
-              Input Validation
-              (39 Numerical Features)
-                       |
-                 StandardScaler
-                       |
-                K-Means Router
-                    (K=3)
-                       |
-          +------------+------------+
-          |            |            |
-       Context 0    Context 1    Context 2
-          |            |            |
-       Random       Random       Random
-       Forest       Forest       Forest
-       Expert 0     Expert 1     Expert 2
-          |            |            |
-          +------------+------------+
-                       |
-               Predicted Class
-                       |
-             Threat Classification
-                       |
-             Explanation and Status
-                       |
-                API Response
-                       |
-               React Dashboard
+React + Vite Dashboard
+        |  HTTP / JSON
+        v
+FastAPI: POST /inspect
+        |
+39 finite numeric features
+        |
+StandardScaler
+        |
+K-Means router (3 clusters)
+        |-------------------|-------------------|
+        v                   v                   v
+Random Forest 0       Random Forest 1       Random Forest 2
+        |                   |                   |
+        +-------------------+-------------------+
+                            v
+                Dataset label + cluster ID
+                Class vote fraction + explanation
+                            |
+                            v
+                     JSON API response
 ```
 
-## Technology Stack
+## Technology stack
 
-| Component | Technologies |
+| Layer | Tools |
 |---|---|
-| Frontend | React, JavaScript, Vite |
+| Frontend | React, Vite, JavaScript, Chart.js |
 | Backend | Python, FastAPI, Uvicorn |
-| Machine Learning | Scikit-learn, Random Forest, K-Means |
-| Data Processing | NumPy, Pandas |
-| Model Persistence | Joblib |
-| Visualization | Chart.js, Matplotlib, Seaborn |
-| Authentication | Auth0 integration |
-| Mapping | Mapbox configuration |
+| Machine learning | scikit-learn, K-Means, Random Forest |
+| Data processing | NumPy, Pandas |
+| Model persistence | Joblib |
+| Evaluation | scikit-learn metrics, Matplotlib, Seaborn |
+| Optional exploration | SHAP (separate baseline-analysis script) |
+| Authentication | Optional Auth0 frontend integration |
 
-## Project Structure
+## Project structure
 
 ```text
 AI-Powered-Network-Analysis-Platform/
-│
 ├── app/
 │   └── api.py
-│
 ├── frontend/
-│   ├── public/
-│   │   └── dataset.csv
-│   ├── src/
-│   │   ├── components/
-│   │   ├── assets/
-│   │   ├── App.jsx
-│   │   ├── Root.jsx
-│   │   ├── main.jsx
-│   │   └── index.css
-│   ├── package.json
-│   ├── package-lock.json
-│   └── vite.config.js
-│
+│   ├── public/dataset.csv       # 10,000-row dashboard/training sample
+│   └── src/                     # React application and components
 ├── models/
 │   ├── README.md
-│   └── label_mapping.json
-│
-├── results/
-│   ├── context_0_cm.png
-│   ├── context_1_cm.png
-│   ├── context_2_cm.png
-│   ├── global_cm.png
-│   └── evaluation_report.txt
-│
-├── content_aware_ides.py
-├── data_exploration.py
-├── evaluation.py
+│   └── label_mapping.json       # BENIGN=0; attack labels follow
+├── results/                    # Generated evaluation reports/plots
+├── content_aware_ides.py        # Train baseline + K-Means experts
+├── evaluation.py                # Evaluate the saved models on same split
+├── data_exploration.py          # Optional baseline + SHAP exploration
 ├── requirements.txt
-├── LICENSE
 └── README.md
 ```
 
-## Getting Started
+## Quick start
 
 ### Prerequisites
 
@@ -125,244 +92,163 @@ AI-Powered-Network-Analysis-Platform/
 - Node.js and npm
 - Git
 
-### 1. Clone the Repository
+### 1. Clone and install Python dependencies
 
 ```bash
 git clone https://github.com/LokeshRamanathan-Suresh/AI-Powered-Network-Analysis-Platform.git
-
 cd AI-Powered-Network-Analysis-Platform
-```
 
-### 2. Start the FastAPI Backend
-
-Create and activate a Python virtual environment:
-
-```bash
 python3.11 -m venv .venv
-
 source .venv/bin/activate
-```
-
-Install the Python dependencies:
-
-```bash
 python -m pip install --upgrade pip
-
 pip install -r requirements.txt
 ```
 
-Start the API server:
+### 2. Train the models first
 
-```bash
-uvicorn app.api:app --reload --port 8000
-```
-
-The backend will be available at:
-
-```text
-http://localhost:8000
-```
-
-Interactive API documentation:
-
-```text
-http://localhost:8000/docs
-```
-
-### 3. Start the React Frontend
-
-Open a second terminal window:
-
-```bash
-cd frontend
-```
-
-Install the frontend dependencies:
-
-```bash
-npm ci
-```
-
-Create the local environment file:
-
-```bash
-cp .env.example .env
-```
-
-Start the development server:
-
-```bash
-npm run dev
-```
-
-Open the local URL printed by Vite, usually:
-
-```text
-http://localhost:5173
-```
-
-## Environment Configuration
-
-The frontend supports the following environment variables in `frontend/.env`:
-
-| Variable | Purpose |
-|---|---|
-| `VITE_AUTH0_DOMAIN` | Auth0 application domain |
-| `VITE_AUTH0_CLIENT_ID` | Auth0 client identifier |
-| `VITE_MAPBOX_TOKEN` | Mapbox access token |
-
-Use your own credentials when enabling the corresponding services.
-
-The frontend supports a demonstration mode when Auth0 credentials are not configured.
-
-**Security:** Never commit your actual `.env` file, access tokens, or private credentials. The repository includes only `.env.example` with placeholder values.
-
-## Machine Learning Pipeline
-
-The machine learning pipeline follows these stages:
-
-1. **Feature Processing:** Loads numerical network-flow features and prepares the input data.
-2. **Feature Scaling:** Standardizes the feature values using StandardScaler.
-3. **Context Identification:** Uses K-Means clustering to assign each flow to one of three behavioral contexts.
-4. **Expert Classification:** Passes the scaled feature vector to the corresponding Random Forest expert.
-5. **Prediction Processing:** Maps the predicted class to its traffic label.
-6. **Threat Reporting:** Produces a classification result with threat information and an explanation.
-
-### Model Artifacts
-
-The backend expects the following locally generated model artifacts:
-
-```text
-models/
-├── scaler.joblib
-├── kmeans_router.joblib
-├── expert_model_0.joblib
-├── expert_model_1.joblib
-├── expert_model_2.joblib
-└── label_mapping.json
-```
-
-The `.joblib` files are intentionally excluded from Git because of their size and environment-specific compatibility requirements.
-
-The `label_mapping.json` file is included in the repository.
-
-### Training Models
-
-The complete training dataset is not included in this repository.
-
-Obtain the required CIC IoT dataset and prepare a CSV containing the expected 39 numerical feature columns and the `Label` target column.
-
-The training scripts default to:
-
-```text
-data/dataset.csv
-```
-
-Alternatively, specify another dataset location:
-
-```bash
-export DATASET_PATH="/absolute/path/to/dataset.csv"
-```
-
-Run the training pipeline from the project root:
+The repository includes a 10,000-row sample at `frontend/public/dataset.csv`. The training script uses that file by default, cleans non-numeric/non-finite rows, preserves the 39-feature column order, and creates a deterministic stratified 80/20 split.
 
 ```bash
 python content_aware_ides.py
 ```
 
-The training process generates the model artifacts required by the API.
+This creates local files under `models/`, including the scaler, K-Means router, three expert models, a global baseline model, label mapping, and model metadata. The `.joblib` files and generated metadata are ignored by Git and are not uploaded.
 
-After training, verify that all required model files are available in `models/`.
-
-## API Endpoints
-
-The FastAPI backend provides the following main endpoints:
-
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/health` | Checks API and model-loading status |
-| GET | `/stats` | Retrieves traffic and threat statistics |
-| POST | `/inspect` | Inspects a network-flow feature vector |
-
-The `/inspect` endpoint accepts a source IP address and a vector containing 39 numerical network-flow features.
-
-Successful inference responses identify the classification result and whether the system used trained-model inference or simulation.
-
-For complete request and response schemas, start the backend and visit `/docs`.
-
-## Demonstration Dataset
-
-The repository includes a 10,000-row sample CSV file:
-
-```text
-frontend/public/dataset.csv
-```
-
-This sample is used for dashboard demonstration and traffic visualization.
-
-The complete CIC IoT Dataset 2023 is not included because of its size.
-
-## Evaluation
-
-The project includes evaluation and visualization scripts:
+To train with a larger compatible CIC IoT CSV instead, provide its path:
 
 ```bash
-python data_exploration.py
+DATASET_PATH="/absolute/path/to/your_dataset.csv" python content_aware_ides.py
+```
+
+The training file must contain exactly 39 numeric feature columns and one target column named `Label` (or the target as its last column). The target must contain `BENIGN`; the pipeline encodes it as class `0` and all attack labels as separate classes.
+
+### 3. Evaluate the saved models
+
+Run evaluation using the same dataset path used for training:
+
+```bash
 python evaluation.py
 ```
 
-The `results/` directory contains saved evaluation outputs and confusion matrices from previous runs.
+For a custom dataset, set the same `DATASET_PATH` again. The evaluator recreates the deterministic stratified split, reports binary metrics (`BENIGN` versus all attack labels) for both the global baseline and context-aware pipeline, and writes confusion matrices plus text/JSON reports to `results/`.
 
-For reliable comparisons, rerun the evaluation pipeline using the same dataset, preprocessing, model artifacts, and evaluation split. Previously saved results should not automatically be interpreted as performance guarantees for a newly trained model.
+**Do not assume the context-aware architecture is more accurate than the global baseline.** Use the generated report to determine how it performed on the dataset and split you actually ran.
 
-## Important Scope and Limitations
+### 4. Start the API
 
-This project is an academic and research-oriented prototype.
+After training, start the API in the project root:
 
-- It does not independently capture live network packets from a physical network interface.
-- The API analyzes supplied network-flow features rather than performing packet capture.
-- The dashboard includes sample-data playback for demonstration.
-- The IP blacklist and isolation functionality are application-level in-memory state. They do not configure an operating-system firewall, modify network hardware, or enforce VLAN isolation.
-- When the required trained model artifacts are unavailable, the API can use a simulation fallback. Simulation results are not genuine machine learning predictions.
-- Model predictions depend on the training dataset, feature preprocessing, trained artifacts, and evaluation configuration.
+```bash
+uvicorn app.api:app --reload --port 8000
+```
 
-The platform is not a production firewall or a replacement for a deployed network intrusion detection system.
+- Health: `http://localhost:8000/health`
+- API documentation: `http://localhost:8000/docs`
+- Traffic statistics: `http://localhost:8000/stats`
 
-## Dataset Reference
+The health endpoint reports `models_loaded` and `inference_mode`. Confirm `models_loaded: true` and `inference_mode: "model"` before treating results as model predictions.
 
-This project uses the CIC IoT Dataset 2023 for network-traffic research.
+### 5. Start the frontend
 
-Neto et al. (2023). *CICIoT2023: A real-time dataset and benchmark for large-scale attacks in IoT environment.* Sensors, 23(13), 5941.
-
-https://doi.org/10.3390/s23135941
-
-## Development Checks
-
-Frontend lint:
+Open a second terminal, activate the same virtual environment only if needed, then run:
 
 ```bash
 cd frontend
+npm ci
+cp .env.example .env
+npm run dev
+```
+
+Open the local Vite URL printed in the terminal (normally `http://localhost:5173`). If port 5173 is already in use, Vite may choose another port; the API CORS policy permits local `localhost` and `127.0.0.1` development ports.
+
+## Environment variables
+
+`frontend/.env.example` contains placeholders only:
+
+| Variable | Purpose | Required for the basic demo? |
+|---|---|---|
+| `VITE_API_BASE_URL` | FastAPI base URL; defaults to `http://localhost:8000` | No, unless the API runs elsewhere |
+| `VITE_AUTH0_DOMAIN` | Auth0 tenant domain | No |
+| `VITE_AUTH0_CLIENT_ID` | Auth0 client ID | No |
+
+Auth0 is optional. Without Auth0 credentials, the frontend offers its demo navigation flow. Do not place secrets in variables prefixed with `VITE_`; Vite exposes them to browser code. Never commit a real `.env` file.
+
+## API
+
+### `GET /health`
+
+Returns service status, whether all trained artifacts loaded, inference mode (`model` or `simulation`), feature count, and in-memory application-list counts.
+
+### `GET /stats`
+
+Returns counts and the mean Random Forest class vote fraction accumulated since the API process started. These counters reset when the process restarts.
+
+### `POST /inspect`
+
+Example request:
+
+```json
+{
+  "source_ip": "192.0.2.10",
+  "features": [0.0, 6.0, 64.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 6000.0, 60.0, 60.0, 60.0, 0.0, 60.0, 0.0001, 100.0, 0.0]
+}
+```
+
+The feature array must contain exactly 39 finite numeric values in the same order as the dataset columns. The response includes `Is Attack`, `Attack Type`, `Attack Category` (for attack labels), `Device Context`, `Class Probability`, and `Inference Mode`. `Class Probability` is the predicted class's Random Forest vote fraction; it is not a calibrated probability or security confidence score.
+
+HTTP 400 indicates invalid feature input; HTTP 403 indicates the source is already in the in-memory application blocklist (including isolated sources); HTTP 503 indicates model inference failed and no verdict was generated. The frontend displays these errors instead of converting them into a SAFE event.
+
+## Evaluation methodology
+
+- `BENIGN` is encoded as `0`; all nonzero classes are treated as attacks for binary metrics.
+- Both the global Random Forest baseline and K-Means-routed experts use the same deterministic stratified train/test split.
+- Per-cluster confusion matrices and binary metrics are generated for the context-aware model.
+- The included sample is small and has rare classes; metrics from it are demonstration results, not evidence of production security performance.
+- The optional `data_exploration.py` script trains a separate baseline model and computes SHAP values for offline exploration. These SHAP values are not used by `/inspect`.
+
+## Included sample evaluation
+
+The checked-in `results/evaluation_report.txt` and confusion matrices were generated by training and evaluating on the bundled 10,000-row sample with a deterministic stratified 80/20 split (2,000 holdout rows). In that run:
+
+| Binary metric (BENIGN vs. all attacks) | Global Random Forest | K-Means + experts |
+|---|---:|---:|
+| Accuracy | 98.90% | 98.70% |
+| Precision | 99.74% | 99.79% |
+| Recall | 99.13% | 98.88% |
+| F1-score | 99.44% | 99.33% |
+
+On this specific sample and split, the context-aware pipeline did **not** outperform the global baseline in accuracy, recall, or F1. These are reproducibility results for the bundled demonstration data, not production-security performance claims or a guarantee on another dataset.
+
+## Troubleshooting
+
+- **`models_loaded: false`:** run `python content_aware_ides.py`, confirm the `.joblib` files and `model_metadata.json` exist in `models/`, then restart Uvicorn.
+- **`inference_mode: simulation`:** the API is responding, but trained artifacts are missing or incompatible. Simulation responses are randomized and must not be interpreted as predictions.
+- **HTTP 400:** confirm the request has exactly 39 numeric, finite feature values in dataset column order.
+- **HTTP 503:** retrain models in the current Python environment, ensure the same feature schema is used, and restart the API.
+- **API offline in the dashboard:** start Uvicorn first and verify `http://localhost:8000/health` loads.
+- **Auth0 login unavailable:** Auth0 is optional; leave the placeholder credentials in `.env` to use the demo flow.
+
+## Dataset reference
+
+The sample is based on the CIC IoT Dataset 2023:
+
+Neto et al. (2023), “CICIoT2023: A real-time dataset and benchmark for large-scale attacks in IoT environment,” *Sensors*, 23(13), 5941. https://doi.org/10.3390/s23135941
+
+The full research dataset is not bundled with this repository. Use data obtained under the dataset provider's terms.
+
+## Development checks
+
+```bash
+# Frontend
+cd frontend
 npm run lint
-```
-
-Frontend production build:
-
-```bash
 npm run build
-```
 
-Backend syntax validation:
-
-```bash
+# Backend (from repository root)
 python -m py_compile app/api.py content_aware_ides.py data_exploration.py evaluation.py
-```
-
-Python dependency validation:
-
-```bash
 python -m pip check
 ```
 
 ## License
 
-See the `LICENSE` file included in this repository.
+See `LICENSE`.

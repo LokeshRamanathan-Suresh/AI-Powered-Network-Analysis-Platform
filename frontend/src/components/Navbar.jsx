@@ -18,9 +18,9 @@ export default function Navbar({ apiOnline, running, onToggle, onHome, user, onL
 
       {/* Center: Nav links */}
       <ul className={styles.links}>
-        <li><a href="#feed">Live Feed</a></li>
+        <li><a href="#feed">Sample Feed</a></li>
         <li><a href="#analytics">Analytics</a></li>
-        <li><a href="#performance">Performance</a></li>
+        <li><a href="#session-intelligence">Session Analytics</a></li>
       </ul>
 
       {/* Right: Controls */}

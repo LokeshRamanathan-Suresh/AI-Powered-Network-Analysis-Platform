@@ -8,6 +8,7 @@ frontend/dist/
 frontend/dist-ssr/
 data/
 models/*.joblib
+models/model_metadata.json
 .env
 .env.*
 **/.env

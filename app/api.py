@@ -1,119 +1,115 @@
-import os
+"""FastAPI service for feature-vector classification.
+
+This service does not capture packets or modify operating-system firewall rules.
+It classifies caller-supplied 39-feature flow vectors and keeps temporary,
+in-memory application state for review/block/isolation labels.
+"""
+from __future__ import annotations
+
 import json
+import logging
 import random
-import numpy as np
+from pathlib import Path
+from typing import Any
+
 import joblib
+import numpy as np
+import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-app = FastAPI(title="AI-Powered Network Analysis Platform", version="2.0.0")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+logger = logging.getLogger(__name__)
 
+app = FastAPI(title="AI-Powered Network Analysis Platform", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:8080",
-        "http://127.0.0.1:8080",
-        "http://localhost:8000",
-        "http://127.0.0.1:8000",
-    ],
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
 )
 
-# ── Model loading ─────────────────────────────────────────────────────────────
-BASE_DIR   = os.path.dirname(os.path.abspath(__file__))
-MODELS_DIR = os.path.join(BASE_DIR, "..", "models")
+BASE_DIR = Path(__file__).resolve().parent.parent
+MODELS_DIR = BASE_DIR / "models"
+FEATURE_COUNT = 39
 
-models_loaded  = False
-kmeans_router  = None
-expert_models = {}
-label_names = {}
-scaler         = None
+scaler: Any = None
+kmeans_router: Any = None
+expert_models: dict[int, Any] = {}
+label_names: dict[int, str] = {}
+model_metadata: dict[str, Any] = {}
+models_loaded = False
 
-try:
-    scaler        = joblib.load(os.path.join(MODELS_DIR, "scaler.joblib"))
-    kmeans_router = joblib.load(os.path.join(MODELS_DIR, "kmeans_router.joblib"))
-    expert_models = {
-        0: joblib.load(os.path.join(MODELS_DIR, "expert_model_0.joblib")),
-        1: joblib.load(os.path.join(MODELS_DIR, "expert_model_1.joblib")),
-        2: joblib.load(os.path.join(MODELS_DIR, "expert_model_2.joblib")),
-    }
-    with open(os.path.join(MODELS_DIR, "label_mapping.json"), encoding="utf-8") as f:
-        mapping = json.load(f)
-    label_names = {int(code): name for name, code in mapping.items()}
-    models_loaded = True
-    print("✓ All models loaded successfully.")
-except Exception as e:
-    print(f"WARNING: Could not load models — {e}")
-    print("API will run in simulation mode.")
 
-# ── Runtime state ─────────────────────────────────────────────────────────────
-firewall_blacklist: set = set()
-isolated_ips:      set = set()
+def _load_models() -> None:
+    """Load the complete compatible model set atomically, or use demo mode."""
+    global scaler, kmeans_router, expert_models, label_names, model_metadata, models_loaded
+    try:
+        loaded_scaler = joblib.load(MODELS_DIR / "scaler.joblib")
+        loaded_router = joblib.load(MODELS_DIR / "kmeans_router.joblib")
+        loaded_experts = {
+            context_id: joblib.load(MODELS_DIR / f"expert_model_{context_id}.joblib")
+            for context_id in range(3)
+        }
+        with (MODELS_DIR / "label_mapping.json").open(encoding="utf-8") as file:
+            mapping = json.load(file)
+        with (MODELS_DIR / "model_metadata.json").open(encoding="utf-8") as file:
+            metadata = json.load(file)
 
+        feature_columns = metadata.get("feature_columns", [])
+        if metadata.get("feature_count") != FEATURE_COUNT or len(feature_columns) != FEATURE_COUNT:
+            raise ValueError("Model metadata does not describe exactly 39 ordered features.")
+        if mapping.get("BENIGN") != 0:
+            raise ValueError("label_mapping.json must encode BENIGN as class 0.")
+
+        scaler = loaded_scaler
+        kmeans_router = loaded_router
+        expert_models = loaded_experts
+        label_names = {int(code): str(name) for name, code in mapping.items()}
+        model_metadata = metadata
+        models_loaded = True
+        logger.info("Loaded scaler, K-Means router, three experts, and label metadata.")
+    except Exception as exc:
+        scaler = None
+        kmeans_router = None
+        expert_models = {}
+        label_names = {}
+        model_metadata = {}
+        models_loaded = False
+        logger.warning("Trained models unavailable; API will use explicit simulation mode: %s", exc)
+
+
+_load_models()
+
+# Runtime state is process-local and resets when the API process restarts.
+application_blocklist: set[str] = set()
+application_isolation_list: set[str] = set()
 stats = {
-    "total":    0,
-    "attacks":  0,
-    "safe":     0,
-    "look":     0,   # look_into_it count
-    "blocked":  0,   # blocked count
-    "isolated": 0,   # isolated count
-    "avg_confidence": 0.0,
-    "confidence_sum": 0.0,
-    "confidence_count": 0,
+    "total": 0,
+    "attacks": 0,
+    "safe": 0,
+    "look": 0,
+    "blocked": 0,
+    "isolated": 0,
+    "class_probability_sum": 0.0,
+    "class_probability_count": 0,
 }
 
-BENIGN_LABELS = {0, "0", "BenignTraffic", "Benign", "BENIGN", "Normal", "NORMAL"}
-
-# ── Threat intelligence: attack type catalogue ─────────────────────────────────
-ATTACK_PROFILES = {
-    "ddos": {
-        "name": "DDoS Flood",
-        "look":     "Elevated packet rate detected from this source. Traffic pattern shows early-stage volumetric anomaly — monitoring for escalation.",
-        "blocked":  "Distributed Denial-of-Service flood detected. Source is generating abnormal request volumes targeting device services. Firewall rule applied; traffic dropped.",
-        "isolated": "Sustained DDoS attack confirmed. Source IP generating critical-level traffic volume capable of service disruption. Device isolated from network segment.",
-    },
-    "port_scan": {
-        "name": "Port Reconnaissance",
-        "look":     "Sequential port probing observed from this IP. Indicative of network reconnaissance — flagged for review.",
-        "blocked":  "Active port scanning confirmed. Source IP is systematically probing device ports to map exposed services. Connection refused and IP blacklisted.",
-        "isolated": "Aggressive port sweep detected with exploit payload signatures. Attacker is actively fingerprinting device for known vulnerabilities. Full network isolation enforced.",
-    },
-    "mitm": {
-        "name": "Man-in-the-Middle",
-        "look":     "Unusual ARP response pattern observed. Possible ARP spoofing attempt — traffic flagged for deep inspection.",
-        "blocked":  "ARP poisoning attempt confirmed. Source is attempting to intercept device communications by redirecting traffic through a rogue node. IP blocked.",
-        "isolated": "Active MITM session detected with credential harvesting signatures. Device communication is being proxied. Emergency isolation applied to prevent data exfiltration.",
-    },
-    "bruteforce": {
-        "name": "Credential Brute Force",
-        "look":     "Repeated authentication failures detected from this IP. Possible password spray attack — monitoring threshold.",
-        "blocked":  "Brute-force attack confirmed. Source IP has exceeded authentication failure threshold with systematic credential enumeration. Access permanently revoked.",
-        "isolated": "High-velocity brute-force with dictionary attack payload. Device authentication service under active attack. Device isolated and service suspended pending review.",
-    },
-    "malware_c2": {
-        "name": "Malware C2 Beacon",
-        "look":     "Outbound traffic to suspicious endpoint with periodic beacon intervals detected. Possible command-and-control communication — under analysis.",
-        "blocked":  "Malware command-and-control beaconing confirmed. Device is transmitting encrypted payloads to known malicious infrastructure. Outbound connection blocked.",
-        "isolated": "Active malware C2 session with data exfiltration signatures. Device is communicating with threat actor infrastructure. Full isolation enforced; incident response initiated.",
-    },
-    "injection": {
-        "name": "Protocol Injection",
-        "look":     "Malformed packet headers detected. Non-standard protocol fields suggest possible injection attempt — flagging for analysis.",
-        "blocked":  "Protocol injection attack confirmed. Source is sending crafted packets designed to exploit device firmware parsing vulnerabilities. Packets dropped.",
-        "isolated": "Critical zero-day protocol injection attempt detected. Exploit payload targeting known device firmware CVE. Device isolated to prevent lateral movement.",
-    },
+ATTACK_CATEGORIES = {
+    "ddos": "DoS/DDoS family",
+    "port_scan": "Reconnaissance / scanning family",
+    "mitm": "Spoofing / man-in-the-middle family",
+    "bruteforce": "Credential brute-force family",
+    "malware_c2": "Malware / Mirai family",
+    "injection": "Injection family",
+    "other": "Other attack label",
 }
 
-ATTACK_TYPES = list(ATTACK_PROFILES.keys())
 
-def _attack_profile_for_label(label: str):
-    normalized = "".join(ch for ch in label.upper() if ch.isalnum())
-
+def _attack_category(label: str) -> str:
+    normalized = "".join(character for character in label.upper() if character.isalnum())
     if normalized.startswith(("DDOS", "DOS")):
         return "ddos"
     if normalized.startswith("RECON") or normalized == "VULNERABILITYSCAN":
@@ -126,10 +122,10 @@ def _attack_profile_for_label(label: str):
         return "malware_c2"
     if normalized in {"COMMANDINJECTION", "SQLINJECTION", "UPLOADINGATTACK", "XSS"}:
         return "injection"
-    return None
+    return "other"
 
 
-def _display_attack_label(label: str) -> str:
+def _display_label(label: str) -> str:
     display = label.replace("_", " ").replace("-", " ").title()
     return (
         display.replace("Ddos", "DDoS")
@@ -138,214 +134,170 @@ def _display_attack_label(label: str) -> str:
         .replace("Mitm", "MITM")
         .replace("Sql", "SQL")
         .replace("Xss", "XSS")
+        .replace("Tcp", "TCP")
+        .replace("Udp", "UDP")
+        .replace("Icmp", "ICMP")
+        .replace("Http", "HTTP")
+        .replace("Arp", "ARP")
+        .replace("Ssh", "SSH")
     )
 
 
-
-def _is_benign_class(label) -> bool:
-    try:
-        return int(label) == 0
-    except (ValueError, TypeError):
-        pass
-    return str(label) in BENIGN_LABELS
-
-
-def _classify_threat_level(confidence: float) -> str:
-    """
-    Enterprise-grade threat classification — confidence is the SOLE determinant.
-
-    Tier        Confidence Range    Action
-    ---------   ----------------    ------------------------------------------
-    Isolated    >= 92%              Device isolated, IP permanently blacklisted
-    Blocked     85% – 91.9%         IP blacklisted, traffic dropped
-    Look Into It 70% – 84.9%       Flagged for analyst review, not yet blocked
-    """
-    if confidence >= 92.0:
+def _threat_level(class_probability: float) -> str:
+    # These are prototype UI tiers, not a calibrated security policy.
+    if class_probability >= 92.0:
         return "isolated"
-    if confidence >= 85.0:
+    if class_probability >= 85.0:
         return "blocked"
     return "look_into_it"
 
 
-def _build_explanation(attack_type: str, level: str) -> tuple[str, str]:
-    """Return (explanation, mitigation_label) for the given attack type and threat level."""
-    profile = ATTACK_PROFILES.get(attack_type, ATTACK_PROFILES["ddos"])
-    attack_name = profile["name"]
-    if level == "isolated":
-        return profile["isolated"], f"ISOLATED — {attack_name}"
-    if level == "blocked":
-        return profile["blocked"], f"BLOCKED — {attack_name}"
-    return profile["look"], f"UNDER REVIEW — {attack_name}"
+def _explanation(label: str, category: str, probability: float, mode: str) -> str:
+    source = "simulation" if mode == "simulation" else "the Random Forest expert"
+    category_name = ATTACK_CATEGORIES.get(category, ATTACK_CATEGORIES["other"])
+    return (
+        f"{source.capitalize()} returned the dataset label '{label}' "
+        f"({category_name}) with a class probability of {probability:.1f}%. "
+        "This is a model classification, not independent forensic confirmation."
+    )
 
 
-# ── Schema ────────────────────────────────────────────────────────────────────
 class PacketData(BaseModel):
-    source_ip: str
-    features: list
+    source_ip: str = Field(min_length=1, max_length=64)
+    features: list[float]
 
 
-# ── Endpoints ─────────────────────────────────────────────────────────────────
 @app.get("/health")
 def health():
     return {
-        "status":           "ok",
-        "models_loaded":    models_loaded,
-        "blacklisted_ips":  len(firewall_blacklist),
-        "isolated_ips":     len(isolated_ips),
+        "status": "ok",
+        "models_loaded": models_loaded,
+        "inference_mode": "model" if models_loaded else "simulation",
+        "feature_count": FEATURE_COUNT,
+        "blacklisted_ips": len(application_blocklist),
+        "isolated_ips": len(application_isolation_list),
     }
 
 
 @app.get("/stats")
 def get_stats():
-    avg_conf = (
-        round(stats["confidence_sum"] / stats["confidence_count"], 1)
-        if stats["confidence_count"] > 0 else 0.0
+    avg_confidence = (
+        round(stats["class_probability_sum"] / stats["class_probability_count"], 1)
+        if stats["class_probability_count"] else 0.0
     )
-    return {**stats, "avg_confidence": avg_conf}
+    return {**stats, "avg_class_probability": avg_confidence}
 
 
 @app.post("/inspect")
-async def inspect_packet(packet: PacketData):
-    already_isolated = packet.source_ip in isolated_ips
-
-    # Validate the supplied feature vector.
+def inspect_packet(packet: PacketData):
     try:
-        features = np.asarray(packet.features, dtype=float).reshape(1, -1)
-        if features.shape[1] != 39 or not np.isfinite(features).all():
-            raise ValueError()
-    except Exception:
+        features = np.asarray(packet.features, dtype=np.float64).reshape(1, -1)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Features must be numeric.")
+
+    if features.shape[1] != FEATURE_COUNT or not np.isfinite(features).all():
         raise HTTPException(
             status_code=400,
-            detail="Expected exactly 39 finite numeric features."
+            detail=f"Expected exactly {FEATURE_COUNT} finite numeric features.",
         )
 
-    if already_isolated:
+    if packet.source_ip in application_blocklist:
         raise HTTPException(
             status_code=403,
-            detail="IP permanently isolated by the application-level IP isolation mechanism."
+            detail="This source IP is already in the in-memory application blocklist.",
         )
 
-    # Model inference, or an explicitly identified demo fallback.
-    if not models_loaded:
-        is_simulation = True
-        is_attack = random.random() < 0.3
-        ctx_group = random.randint(0, 2)
-        confidence = round(random.uniform(65, 99.9), 1)
-
-        if is_attack:
-            attack_profile_key = random.choice(ATTACK_TYPES)
-            attack_label_name = ATTACK_PROFILES[attack_profile_key]["name"]
-        else:
-            attack_profile_key = None
-            attack_label_name = None
-    else:
-        is_simulation = False
-
+    mode = "simulation"
+    if models_loaded:
+        mode = "model"
         try:
-            features_scaled = scaler.transform(features)
-            ctx_group = int(kmeans_router.predict(features_scaled)[0])
-
-            if ctx_group not in expert_models:
-                raise RuntimeError("No expert model is available for this context.")
-
-            model = expert_models[ctx_group]
-            prediction = int(model.predict(features_scaled)[0])
-            probabilities = model.predict_proba(features_scaled)[0]
-
-            matching_indices = np.flatnonzero(
-                np.asarray(model.classes_) == prediction
-            )
-            if len(matching_indices) != 1:
-                raise RuntimeError("Could not resolve the predicted class probability.")
-
-            confidence = round(
-                float(probabilities[matching_indices[0]]) * 100, 1
-            )
-            is_attack = not _is_benign_class(prediction)
-
-            if is_attack:
-                attack_label_name = label_names.get(prediction)
-                if not attack_label_name:
-                    raise RuntimeError("Predicted class is missing from label_mapping.json.")
-
-                attack_profile_key = _attack_profile_for_label(attack_label_name)
-                if not attack_profile_key:
-                    raise RuntimeError("No explanation category exists for the predicted class.")
-            else:
-                attack_label_name = None
-                attack_profile_key = None
-
+            feature_frame = pd.DataFrame(features, columns=model_metadata["feature_columns"])
+            scaled = scaler.transform(feature_frame)
+            context_id = int(kmeans_router.predict(scaled)[0])
+            expert = expert_models[context_id]
+            predicted_class = int(expert.predict(scaled)[0])
+            probabilities = expert.predict_proba(scaled)[0]
+            class_indices = np.flatnonzero(np.asarray(expert.classes_) == predicted_class)
+            if len(class_indices) != 1:
+                raise RuntimeError("Predicted class probability could not be resolved.")
+            probability = float(probabilities[class_indices[0]]) * 100.0
+            attack_label = label_names.get(predicted_class)
+            if not attack_label:
+                raise RuntimeError(f"Class {predicted_class} is missing from label_mapping.json.")
+            is_attack = predicted_class != 0
+            category_key = _attack_category(attack_label) if is_attack else None
         except Exception as exc:
+            logger.exception("Model inference failed")
             raise HTTPException(
                 status_code=503,
-                detail="Model inference failed. No security verdict was generated."
+                detail="Model inference failed. No verdict was generated. Check that the model artifacts match this code and dataset.",
             ) from exc
-
-    # Update confidence statistics.
-    stats["confidence_sum"] += confidence
-    stats["confidence_count"] += 1
+    else:
+        # Explicit demo fallback. It is intentionally random and must not be
+        # presented as a machine-learning prediction.
+        context_id = random.randint(0, 2)
+        is_attack = random.random() < 0.30
+        probability = random.uniform(65.0, 99.9)
+        if is_attack:
+            category_key = random.choice(list(ATTACK_CATEGORIES)[:-1])
+            attack_label = ATTACK_CATEGORIES[category_key]
+        else:
+            category_key = None
+            attack_label = "BENIGN"
 
     if not is_attack:
-        stats["total"] += 1
-
-        if confidence < 85.0:
-            stats["look"] += 1
-            return {
-                "Security Status": "UNCERTAIN",
-                "Threat Level": "look_into_it",
-                "Device Context": ctx_group,
-                "Confidence": f"{confidence}%",
-                "Explanation": (
-                    "Traffic was classified as benign, but model confidence "
-                    "is below the review threshold."
-                ),
-                "Mitigation": "UNDER REVIEW — Low Confidence",
-                "Is Attack": False,
-                "Attack Type": None,
-                "Inference Mode": "simulation" if is_simulation else "model",
-            }
-
         stats["safe"] += 1
+        stats["total"] += 1
+        stats["class_probability_sum"] += probability
+        stats["class_probability_count"] += 1
+        level = "safe" if probability >= 85.0 else "look_into_it"
+        if level == "look_into_it":
+            stats["look"] += 1
         return {
-            "Security Status": "SAFE",
-            "Threat Level": "safe",
-            "Device Context": ctx_group,
-            "Confidence": f"{confidence}%",
-            "Explanation": "The classifier predicted benign traffic.",
-            "Mitigation": "TRAFFIC ALLOWED",
+            "Security Status": "SAFE" if level == "safe" else "UNCERTAIN",
+            "Threat Level": level,
+            "Device Context": context_id,
+            "Class Probability": f"{probability:.1f}%",
+            "Explanation": (
+                f"The classifier predicted BENIGN with a class probability of {probability:.1f}%. "
+                "Random Forest probabilities are not calibrated confidence estimates."
+            ),
+            "Mitigation": "NO APPLICATION ACTION" if level == "safe" else "APPLICATION REVIEW",
             "Is Attack": False,
             "Attack Type": None,
-            "Inference Mode": "simulation" if is_simulation else "model",
+            "Inference Mode": mode,
         }
 
-    # Use the predicted class to select the explanation category.
-    threat_level = _classify_threat_level(confidence)
-    explanation, mitigation = _build_explanation(
-        attack_profile_key, threat_level
-    )
-
-    if threat_level == "isolated":
-        isolated_ips.add(packet.source_ip)
-        firewall_blacklist.add(packet.source_ip)
+    level = _threat_level(probability)
+    category_name = ATTACK_CATEGORIES.get(category_key, ATTACK_CATEGORIES["other"])
+    explanation = _explanation(attack_label, category_key, probability, mode)
+    if level == "isolated":
+        application_isolation_list.add(packet.source_ip)
+        application_blocklist.add(packet.source_ip)
+        mitigation = "ADDED TO IN-MEMORY APPLICATION ISOLATION LIST"
         stats["isolated"] += 1
-    elif threat_level == "blocked":
-        firewall_blacklist.add(packet.source_ip)
+    elif level == "blocked":
+        application_blocklist.add(packet.source_ip)
+        mitigation = "ADDED TO IN-MEMORY APPLICATION BLOCKLIST"
         stats["blocked"] += 1
     else:
+        mitigation = "FLAGGED FOR APPLICATION REVIEW"
         stats["look"] += 1
 
     stats["attacks"] += 1
     stats["total"] += 1
+    stats["class_probability_sum"] += probability
+    stats["class_probability_count"] += 1
 
     return {
-        "Security Status": "ATTACK DETECTED",
-        "Threat Level": threat_level,
-        "Device Context": ctx_group,
-        "Confidence": f"{confidence}%",
+        "Security Status": "ATTACK LABEL PREDICTED",
+        "Threat Level": level,
+        "Device Context": context_id,
+        "Class Probability": f"{probability:.1f}%",
         "Explanation": explanation,
         "Mitigation": mitigation,
         "Is Attack": True,
-        "Attack Type": _display_attack_label(attack_label_name),
-        "Attack Category": ATTACK_PROFILES[attack_profile_key]["name"],
-        "Inference Mode": "simulation" if is_simulation else "model",
+        "Attack Type": _display_label(attack_label) if mode == "model" else attack_label,
+        "Attack Category": category_name,
+        "Inference Mode": mode,
     }

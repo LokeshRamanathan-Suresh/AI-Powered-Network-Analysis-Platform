@@ -67,15 +67,15 @@ export default function LoginModal({ onClose, onDemoMode }) {
               AI-Powered Network<br />Analysis Platform
             </h2>
             <p className={styles.leftSub}>
-              Protect your device fleet with context-aware AI. Real-time intrusion detection at the packet level.
+              Explore a research prototype that classifies supplied IoT network-flow features with context-aware machine learning.
             </p>
 
             <div className={styles.statsGrid}>
               {[
-                { v: '99.03%', l: 'Accuracy' },
-                { v: '<1ms',   l: 'Latency' },
-                { v: '712K+',  l: 'Packets' },
-                { v: '3',      l: 'Models' },
+                { v: '39', l: 'Flow Features' },
+                { v: '3', l: 'Clusters' },
+                { v: '3', l: 'Expert Models' },
+                { v: '2', l: 'App Layers' },
               ].map(({ v, l }) => (
                 <div key={l} className={styles.statBox}>
                   <div className={styles.statVal}>{v}</div>
@@ -85,7 +85,7 @@ export default function LoginModal({ onClose, onDemoMode }) {
             </div>
 
             <div className={styles.trustBadges}>
-              {['SOC 2', 'ISO 27001', 'Zero-Trust', 'Agentless'].map(b => (
+              {['Research Prototype', 'FastAPI', 'React', 'scikit-learn'].map(b => (
                 <span key={b} className={styles.badge}>{b}</span>
               ))}
             </div>
@@ -108,7 +108,7 @@ export default function LoginModal({ onClose, onDemoMode }) {
               <p className={styles.formSub}>
                 {mode === 'login'
                   ? 'Sign in to access your AI-Powered Network Analysis Platform dashboard'
-                  : 'Start your enterprise security journey'}
+                  : 'Sign in to the optional Auth0-enabled demo'}
               </p>
             </div>
 

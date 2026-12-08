@@ -1,220 +1,163 @@
+"""Evaluate the trained models on the same deterministic holdout split."""
+from __future__ import annotations
+
+import json
 import os
-import pandas as pd
-import numpy as np
+from pathlib import Path
+from typing import Dict
+
 import joblib
+import matplotlib
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import numpy as np
 import seaborn as sns
-from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, confusion_matrix, classification_report
-from typing import Dict, Any, Tuple
-import logging
-from datetime import datetime
+from sklearn.metrics import (
+    accuracy_score,
+    confusion_matrix,
+    f1_score,
+    precision_score,
+    recall_score,
+)
+from sklearn.model_selection import train_test_split
 
-# Configure logging
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
-logger = logging.getLogger(__name__)
+from content_aware_ides import (
+    DEFAULT_DATASET,
+    MODELS_DIR as DEFAULT_MODELS_DIR,
+    RANDOM_STATE,
+    TEST_SIZE,
+    binary_metrics,
+    load_and_preprocess_data,
+    predict_context_aware,
+)
 
-# Configuration
-DATASET_PATH = os.getenv("DATASET_PATH", "data/dataset.csv")
-MODELS_DIR = os.getenv("MODELS_DIR", "models")
-RESULTS_DIR = os.getenv("RESULTS_DIR", "results")
+PROJECT_DIR = Path(__file__).resolve().parent
+DATASET_PATH = Path(os.getenv("DATASET_PATH", str(DEFAULT_DATASET)))
+MODELS_DIR = Path(os.getenv("MODELS_DIR", str(DEFAULT_MODELS_DIR)))
+RESULTS_DIR = Path(os.getenv("RESULTS_DIR", str(PROJECT_DIR / "results")))
 
-os.makedirs(RESULTS_DIR, exist_ok=True)
-logger.info("Starting Aegis-AI Mathematical Evaluation...")
 
-def load_models(models_dir: str) -> Tuple[Any, Any, Dict[int, Any]]:
-    """Load trained models from disk."""
-    try:
-        scaler = joblib.load(os.path.join(models_dir, 'scaler.joblib'))
-        kmeans_router = joblib.load(os.path.join(models_dir, 'kmeans_router.joblib'))
-        context_models = {
-            0: joblib.load(os.path.join(models_dir, 'expert_model_0.joblib')),
-            1: joblib.load(os.path.join(models_dir, 'expert_model_1.joblib')),
-            2: joblib.load(os.path.join(models_dir, 'expert_model_2.joblib'))
-        }
-        logger.info("✓ All models loaded successfully.")
-        return scaler, kmeans_router, context_models
-    except Exception as e:
-        logger.error(f"❌ Error loading models: {e}")
-        raise
+def _plot_confusion_matrix(cm: np.ndarray, title: str, output: Path) -> None:
+    fig, ax = plt.subplots(figsize=(6, 5))
+    sns.heatmap(
+        cm, annot=True, fmt="d", cmap="Blues", cbar=True, square=True,
+        xticklabels=["Benign", "Attack"], yticklabels=["Benign", "Attack"], ax=ax,
+    )
+    ax.set_title(title)
+    ax.set_xlabel("Predicted label")
+    ax.set_ylabel("True label")
+    fig.tight_layout()
+    fig.savefig(output, dpi=180, bbox_inches="tight")
+    plt.close(fig)
 
-def load_and_preprocess_dataset(dataset_path: str) -> Tuple[np.ndarray, np.ndarray]:
-    """Load and preprocess evaluation dataset."""
-    try:
-        df = pd.read_csv(dataset_path, on_bad_lines='skip')
 
-        X_df = df.iloc[:, :39].apply(pd.to_numeric, errors='coerce')
-        X_df.replace([np.inf, -np.inf], np.nan, inplace=True)
-        X_df.fillna(0, inplace=True)
-        X_raw = X_df.values
+def main() -> None:
+    required = [
+        "scaler.joblib", "kmeans_router.joblib", "baseline_model.joblib",
+        "expert_model_0.joblib", "expert_model_1.joblib", "expert_model_2.joblib",
+        "label_mapping.json", "model_metadata.json",
+    ]
+    missing = [name for name in required if not (MODELS_DIR / name).is_file()]
+    if missing:
+        raise FileNotFoundError(
+            "Trained model artifacts are missing: " + ", ".join(missing)
+            + ". Run `python content_aware_ides.py` first."
+        )
 
-        # Binary classification: 'benign' is safe (0), everything else is attack (1)
-        y_raw = df.iloc[:, 39].astype(str).str.lower().values
-        y_true = np.array([0 if val.strip() == 'benign' else 1 for val in y_raw])
+    X, y, _ = load_and_preprocess_data(DATASET_PATH)
+    _, X_test, _, y_test = train_test_split(
+        X, y, test_size=TEST_SIZE, random_state=RANDOM_STATE, stratify=y
+    )
 
-        logger.info(f"✓ Dataset loaded. Total packets: {len(X_raw)}")
-        logger.info(f"  - Safe (Benign) packets: {np.sum(y_true == 0)}")
-        logger.info(f"  - Attack packets: {np.sum(y_true == 1)}")
-
-        return X_raw, y_true
-    except Exception as e:
-        logger.error(f"❌ Error loading dataset: {e}")
-        raise
-
-def evaluate_context_aware_system(X_scaled: np.ndarray, y_true: np.ndarray,
-                                kmeans_router: Any, context_models: Dict[int, Any]) -> Tuple[np.ndarray, Dict[int, Dict[str, float]], np.ndarray]:
-    """Evaluate the context-aware system performance."""
-    logger.info("Routing traffic through K-Means and Expert Models...")
-
-    assigned_contexts = kmeans_router.predict(X_scaled)
-    y_pred = np.zeros(len(y_true), dtype=int)
-    metrics_report = {}
-
-    for ctx in range(3):
-        ctx_indices = np.where(assigned_contexts == ctx)[0]
-        if len(ctx_indices) == 0:
-            continue
-
-        X_ctx = X_scaled[ctx_indices]
-        y_true_ctx = y_true[ctx_indices]
-
-        expert_model = context_models[ctx]
-        preds = expert_model.predict(X_ctx)
-
-        # Reverse-engineer the AI's benign number
-        actual_benign_mask = (y_true_ctx == 0)
-        if np.any(actual_benign_mask):
-            benign_preds = preds[actual_benign_mask]
-            values, counts = np.unique(benign_preds, return_counts=True)
-            ai_benign_number = values[np.argmax(counts)]
-        else:
-            ai_benign_number = 1
-
-        cleaned_preds = np.where(preds == ai_benign_number, 0, 1)
-        y_pred[ctx_indices] = cleaned_preds
-
-        # Calculate metrics
-        acc = accuracy_score(y_true_ctx, cleaned_preds)
-        prec = precision_score(y_true_ctx, cleaned_preds, zero_division=0)
-        rec = recall_score(y_true_ctx, cleaned_preds, zero_division=0)
-        f1 = f1_score(y_true_ctx, cleaned_preds, zero_division=0)
-        cm = confusion_matrix(y_true_ctx, cleaned_preds, labels=[0, 1])
-
-        metrics_report[ctx] = {
-            'Count': len(ctx_indices),
-            'Accuracy': acc,
-            'Precision': prec,
-            'Recall': rec,
-            'F1-Score': f1,
-            'ConfusionMatrix': cm
-        }
-
-    return y_pred, metrics_report, assigned_contexts
-
-def generate_visualizations(results_dir: str, global_cm: np.ndarray,
-                          context_metrics: Dict[int, Dict[str, Any]]) -> None:
-    """Generate performance visualization plots."""
-    def plot_confusion_matrix(cm: np.ndarray, title: str, filename: str) -> None:
-        plt.figure(figsize=(8, 6))
-        sns.set(font_scale=1.2, style="whitegrid")
-        ax = sns.heatmap(cm, annot=True, fmt='g', cmap='Blues', cbar=True,
-                        annot_kws={"size": 14}, square=True)
-        ax.set_title(title, pad=20, fontsize=16, fontweight='bold')
-        ax.set_xlabel('AI Predicted Verdict', fontsize=14)
-        ax.set_ylabel('Actual True Status', fontsize=14)
-        ax.xaxis.set_ticklabels(['Safe', 'Attack'], fontsize=12)
-        ax.yaxis.set_ticklabels(['Safe', 'Attack'], fontsize=12)
-        plt.tight_layout()
-        plt.savefig(os.path.join(results_dir, filename), dpi=300, bbox_inches='tight')
-        plt.close()
-
-    # Global confusion matrix
-    plot_confusion_matrix(global_cm, "Global System Confusion Matrix", "global_cm.png")
-
-    # Context-specific confusion matrices
-    for ctx, data in context_metrics.items():
-        plot_confusion_matrix(data['ConfusionMatrix'],
-                            f"Context Group {ctx} Confusion Matrix",
-                            f"context_{ctx}_cm.png")
-
-    logger.info(f"✓ Confusion matrices saved to '{results_dir}/' folder.")
-
-def print_console_report(global_acc: float, global_prec: float, global_rec: float,
-                        global_f1: float, context_metrics: Dict[int, Dict[str, Any]]) -> None:
-    """Print detailed performance report to console."""
-    print("\n" + "="*60)
-    print(" AEGIS-AI PERFORMANCE REPORT")
-    print("="*60)
-    print("GLOBAL SYSTEM METRICS")
-    print(f"Accuracy:  {global_acc:.4f} ({(global_acc*100):.2f}%)")
-    print(f"Precision: {global_prec:.4f}")
-    print(f"Recall:    {global_rec:.4f}")
-    print(f"F1-Score:  {global_f1:.4f}")
-    print("-" * 60)
-
-    for ctx, data in context_metrics.items():
-        print(f"CONTEXT GROUP {ctx} (Evaluated {data['Count']} packets)")
-        print(f"  Accuracy:  {data['Accuracy']:.4f}")
-        print(f"  Precision: {data['Precision']:.4f}")
-        print(f"  Recall:    {data['Recall']:.4f}")
-        print(f"  F1-Score:  {data['F1-Score']:.4f}")
-    print("="*60)
-
-def save_detailed_report(results_dir: str, global_metrics: Dict[str, float],
-                        context_metrics: Dict[int, Dict[str, Any]]) -> None:
-    """Save detailed metrics to a text file."""
-    report_path = os.path.join(results_dir, "evaluation_report.txt")
-    with open(report_path, 'w') as f:
-        f.write("AEGIS-AI Evaluation Report\n")
-        f.write(f"Generated: {datetime.now().isoformat()}\n\n")
-
-        f.write("GLOBAL METRICS:\n")
-        for metric, value in global_metrics.items():
-            f.write(f"{metric}: {value:.4f}\n")
-
-        f.write("\nCONTEXT METRICS:\n")
-        for ctx, metrics in context_metrics.items():
-            f.write(f"\nContext {ctx} ({metrics['Count']} packets):\n")
-            for metric, value in metrics.items():
-                if metric != 'ConfusionMatrix' and metric != 'Count':
-                    f.write(f"  {metric}: {value:.4f}\n")
-
-    logger.info(f"Detailed report saved to {report_path}")
-
-def main():
-    # Load models
-    scaler, kmeans_router, context_models = load_models(MODELS_DIR)
-
-    # Load dataset
-    X_raw, y_true = load_and_preprocess_dataset(DATASET_PATH)
-
-    # Pipeline execution
-    X_scaled = scaler.transform(X_raw)
-    y_pred, context_metrics, assigned_contexts = evaluate_context_aware_system(
-        X_scaled, y_true, kmeans_router, context_models)
-
-    # Global metrics
-    global_acc = accuracy_score(y_true, y_pred)
-    global_prec = precision_score(y_true, y_pred, zero_division=0)
-    global_rec = recall_score(y_true, y_pred, zero_division=0)
-    global_f1 = f1_score(y_true, y_pred, zero_division=0)
-    global_cm = confusion_matrix(y_true, y_pred, labels=[0, 1])
-
-    # Print report
-    print_console_report(global_acc, global_prec, global_rec, global_f1, context_metrics)
-
-    # Generate visualizations
-    generate_visualizations(RESULTS_DIR, global_cm, context_metrics)
-
-    # Save detailed report
-    global_metrics = {
-        'Accuracy': global_acc,
-        'Precision': global_prec,
-        'Recall': global_rec,
-        'F1-Score': global_f1
+    scaler = joblib.load(MODELS_DIR / "scaler.joblib")
+    router = joblib.load(MODELS_DIR / "kmeans_router.joblib")
+    baseline = joblib.load(MODELS_DIR / "baseline_model.joblib")
+    experts = {
+        context_id: joblib.load(MODELS_DIR / f"expert_model_{context_id}.joblib")
+        for context_id in range(3)
     }
-    save_detailed_report(RESULTS_DIR, global_metrics, context_metrics)
 
-    logger.info("Evaluation complete!")
+    X_test_scaled = scaler.transform(X_test)
+    baseline_multiclass = baseline.predict(X_test_scaled)
+    context_multiclass, contexts = predict_context_aware(X_test_scaled, router, experts)
+    baseline_scores = binary_metrics(y_test, baseline_multiclass)
+    context_scores = binary_metrics(y_test, context_multiclass)
+
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    y_true_binary = (y_test != 0).astype(int)
+    baseline_binary = (baseline_multiclass != 0).astype(int)
+    context_binary = (context_multiclass != 0).astype(int)
+
+    _plot_confusion_matrix(
+        confusion_matrix(y_true_binary, baseline_binary, labels=[0, 1]),
+        "Global Random Forest Baseline", RESULTS_DIR / "baseline_cm.png",
+    )
+    _plot_confusion_matrix(
+        confusion_matrix(y_true_binary, context_binary, labels=[0, 1]),
+        "K-Means + Random Forest Experts", RESULTS_DIR / "global_cm.png",
+    )
+
+    per_context: Dict[int, dict] = {}
+    for context_id in range(3):
+        mask = contexts == context_id
+        if not np.any(mask):
+            continue
+        true_ctx = y_true_binary[mask]
+        pred_ctx = context_binary[mask]
+        scores = {
+            "rows": int(mask.sum()),
+            "accuracy": float(accuracy_score(true_ctx, pred_ctx)),
+            "precision": float(precision_score(true_ctx, pred_ctx, zero_division=0)),
+            "recall": float(recall_score(true_ctx, pred_ctx, zero_division=0)),
+            "f1": float(f1_score(true_ctx, pred_ctx, zero_division=0)),
+        }
+        per_context[context_id] = scores
+        _plot_confusion_matrix(
+            confusion_matrix(true_ctx, pred_ctx, labels=[0, 1]),
+            f"Cluster {context_id}", RESULTS_DIR / f"context_{context_id}_cm.png",
+        )
+
+    try:
+        dataset_display = DATASET_PATH.resolve().relative_to(PROJECT_DIR).as_posix()
+    except ValueError:
+        dataset_display = "external dataset (local path omitted)"
+
+    report = {
+        "dataset": dataset_display,
+        "holdout_rows": int(len(y_test)),
+        "label_definition": "BENIGN=0; every non-BENIGN class is treated as attack",
+        "baseline_global_random_forest": baseline_scores,
+        "kmeans_random_forest_experts": context_scores,
+        "context_metrics": per_context,
+        "note": (
+            "Metrics are for this deterministic holdout split. Random Forest class probabilities "
+            "are not calibrated confidence estimates. Cluster IDs are unsupervised and do not "
+            "identify device types by themselves."
+        ),
+    }
+    with (RESULTS_DIR / "evaluation_report.json").open("w", encoding="utf-8") as f:
+        json.dump(report, f, indent=2)
+
+    with (RESULTS_DIR / "evaluation_report.txt").open("w", encoding="utf-8") as f:
+        f.write("AI-Powered Network Analysis Platform — Evaluation Report\n")
+        f.write(f"Dataset: {dataset_display}\nHoldout rows: {len(y_test)}\n\n")
+        for name, scores in [
+            ("Global Random Forest baseline", baseline_scores),
+            ("K-Means + Random Forest experts", context_scores),
+        ]:
+            f.write(name + "\n")
+            for metric, value in scores.items():
+                f.write(f"  {metric}: {value:.4f}\n")
+            f.write("\n")
+        f.write("Per-cluster results\n")
+        for context_id, scores in per_context.items():
+            f.write(f"  Cluster {context_id}: {json.dumps(scores)}\n")
+        f.write("\nProbabilities are not calibrated confidence estimates.\n")
+        f.write("Cluster IDs are unsupervised and are not device-type labels.\n")
+
+    print(json.dumps(report, indent=2))
+    print(f"\nSaved fresh metrics and confusion matrices to {RESULTS_DIR}")
+
 
 if __name__ == "__main__":
     main()

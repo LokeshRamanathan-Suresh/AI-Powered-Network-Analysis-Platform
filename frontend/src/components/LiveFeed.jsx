@@ -10,8 +10,8 @@ const CTX_COLORS = {
 const TIER_CONFIG = {
   safe:         { label: '✓ Safe',         cls: 'tierSafe'     },
   look_into_it: { label: '● Look Into It', cls: 'tierLook'     },
-  blocked:      { label: '■ Blocked',      cls: 'tierBlocked'  },
-  isolated:     { label: '▲ Isolated',     cls: 'tierIsolated' },
+  blocked:      { label: '■ App Blocklisted', cls: 'tierBlocked'  },
+  isolated:     { label: '▲ App Isolated', cls: 'tierIsolated' },
 }
 
 // ── Row explanation popover text (truncated) ───────────────────────────────
@@ -77,7 +77,7 @@ export default function LiveFeed({ rows }) {
       <div className={styles.header}>
         <div className={styles.headerLeft}>
           <span className={styles.liveDot} />
-          <span className={styles.headerTitle}>Live Packet Feed</span>
+          <span className={styles.headerTitle}>Sample-Flow Classification Feed</span>
         </div>
         <span className={styles.count}>{rows.length} events</span>
       </div>
@@ -85,8 +85,8 @@ export default function LiveFeed({ rows }) {
       {rows.length === 0 ? (
         <div className={styles.empty}>
           <div className={styles.emptyIcon}>📡</div>
-          <div>Click <strong>Start Inspection</strong> to begin monitoring</div>
-          <div className={styles.emptyHint}>Packets will appear here in real time with full threat analysis</div>
+          <div>Click <strong>Start Inspection</strong> to classify the bundled sample flows</div>
+          <div className={styles.emptyHint}>Successful API classifications appear here with the returned cluster and dataset label.</div>
         </div>
       ) : (
         <div className={styles.tableWrap}>
@@ -94,13 +94,13 @@ export default function LiveFeed({ rows }) {
             <thead>
               <tr>
                 <th>Time</th>
-                <th>Packet ID</th>
-                <th>Device</th>
+                <th>Flow ID</th>
+                <th>Cluster</th>
                 <th>Source IP</th>
                 <th>Threat Level</th>
                 <th>Attack Type</th>
                 <th>Explanation</th>
-                <th>Confidence</th>
+                <th>Class Probability</th>
               </tr>
             </thead>
             <tbody>

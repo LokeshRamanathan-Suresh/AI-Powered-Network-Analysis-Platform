@@ -8,15 +8,15 @@ function useOptionalAuth0() {
   try {
     return useAuth0()
   } catch {
-    return { loginWithRedirect: null, isAuthenticated: false, user: null, isLoading: false }
+    return { isAuthenticated: false, user: null }
   }
 }
 
 const STATS = [
-  { value: '99.03%', label: 'Detection Accuracy', sub: 'Across 712K+ packets' },
-  { value: '<1ms',   label: 'Inference Latency',  sub: 'Real-time classification' },
-  { value: '3',      label: 'Expert Models',       sub: 'Context-aware routing' },
-  { value: '100%',   label: 'Agentless',           sub: 'No endpoint install' },
+  { value: '10,000', label: 'Sample Flows', sub: 'Bundled dashboard dataset' },
+  { value: '39', label: 'Input Features', sub: 'Numeric flow attributes' },
+  { value: '3', label: 'Expert Models', sub: 'K-Means-routed clusters' },
+  { value: '2', label: 'Application Layers', sub: 'React frontend + FastAPI' },
 ]
 
 const FEATURES = [
@@ -28,7 +28,7 @@ const FEATURES = [
     ),
     label: 'DETECTION',
     title: 'Context-Aware Routing',
-    body: "Traffic is dynamically routed via K-Means to specialized expert models. A camera's traffic is never evaluated by the thermostat model — ensuring pinpoint accuracy.",
+    body: 'K-Means assigns each supplied feature vector to one of three unsupervised clusters. A Random Forest expert is trained for each cluster; cluster IDs are not device-type labels.',
   },
   {
     icon: (
@@ -37,8 +37,8 @@ const FEATURES = [
       </svg>
     ),
     label: 'PERFORMANCE',
-    title: 'Sub-Millisecond Latency',
-    body: 'Our optimized Random Forest pipeline evaluates packets and issues verdicts in under 1ms — no degradation to your production network traffic.',
+    title: 'Reproducible Evaluation',
+    body: 'A deterministic holdout evaluation compares a global Random Forest baseline with the K-Means plus expert-model pipeline. Results are generated locally from the selected dataset.',
   },
   {
     icon: (
@@ -47,8 +47,8 @@ const FEATURES = [
       </svg>
     ),
     label: 'TRANSPARENCY',
-    title: 'Explainable AI Verdicts',
-    body: 'Every blocked connection includes a SHAP-powered, human-readable explanation so your SOC team understands exactly why a packet was flagged.',
+    title: 'Readable Classification Results',
+    body: 'The API returns the predicted dataset label, class probability, cluster ID, and a rule-based description. SHAP is an optional offline exploration and is not used by API inference.',
   },
   {
     icon: (
@@ -57,24 +57,22 @@ const FEATURES = [
       </svg>
     ),
     label: 'ARCHITECTURE',
-    title: 'Agentless by Design',
-    body: 'Deep packet inspection at the network layer means zero performance impact and zero installation required on any of your edge devices.',
+    title: 'Flow-Feature Analysis',
+    body: 'The prototype accepts precomputed network-flow features. It does not capture packets from a live network interface or enforce operating-system firewall rules.',
   },
 ]
 
 const HOW_IT_WORKS = [
-  { step: '01', title: 'Capture', desc: 'Network flows are captured passively at the gateway — no agents, no endpoint changes.' },
-  { step: '02', title: 'Classify', desc: 'K-Means clustering routes each packet to the correct device-specific expert model.' },
-  { step: '03', title: 'Verdict', desc: 'Random Forest classifies the packet in <1ms and issues a block, allow, or review verdict.' },
-  { step: '04', title: 'Explain', desc: 'SHAP values generate a transparent, human-readable explanation for every decision made.' },
+  { step: '01', title: 'Provide Features', desc: 'Load a row of 39 finite numeric network-flow features from the bundled CSV sample or a compatible dataset.' },
+  { step: '02', title: 'Route', desc: 'The fitted K-Means model assigns the feature vector to one of three unsupervised clusters.' },
+  { step: '03', title: 'Classify', desc: 'The Random Forest expert associated with that cluster predicts a dataset label.' },
+  { step: '04', title: 'Review', desc: 'The API returns the label, class probability, cluster ID, and application-level status.' },
 ]
 
-export default function LandingPage({ onEnterDashboard, authConfigured }) {
-  const { loginWithRedirect, isAuthenticated, user } = useOptionalAuth0()
+export default function LandingPage({ onEnterDashboard }) {
+  const { isAuthenticated, user } = useOptionalAuth0()
   const [showAbout, setShowAbout] = useState(false)
   const [showLogin, setShowLogin] = useState(false)
-  const [formData, setFormData] = useState({ name: '', email: '', company: '' })
-  const [formSubmitted, setFormSubmitted] = useState(false)
   const [demoNotice, setDemoNotice] = useState(false)
   const [scrolled, setScrolled] = useState(false)
 
@@ -95,18 +93,7 @@ export default function LandingPage({ onEnterDashboard, authConfigured }) {
     setShowLogin(true)
   }
 
-  const handleFormSubmit = (e) => {
-    e.preventDefault()
-    if (!formData.email) return
-    setFormSubmitted(true)
-    if (!authConfigured || !loginWithRedirect) {
-      setTimeout(() => { onEnterDashboard() }, 2000)
-      return
-    }
-    loginWithRedirect({
-      authorizationParams: { screen_hint: 'signup', login_hint: formData.email },
-    })
-  }
+
 
   return (
     <>
@@ -138,9 +125,9 @@ export default function LandingPage({ onEnterDashboard, authConfigured }) {
             </button>
             <button
               className={`${styles.navBtn} ${styles.navBtnPrimary}`}
-              onClick={() => document.getElementById('contact')?.scrollIntoView({ behavior: 'smooth' })}
+              onClick={onEnterDashboard}
             >
-              Request Access
+              Open Dashboard
             </button>
           </div>
         </nav>
@@ -160,36 +147,35 @@ export default function LandingPage({ onEnterDashboard, authConfigured }) {
 
           <div className={styles.heroBadge}>
             <span className={styles.heroBadgeDot} />
-            Live Threat Intelligence Platform
+            IoT Flow-Classification Research Prototype
           </div>
 
           <h1 className={styles.heroTitle}>
-            Intelligent Network Security<br />
-            <span className={styles.heroGradText}>for the Connected World.</span>
+            Analyze IoT Network Flows<br />
+            <span className={styles.heroGradText}>with Context-Aware ML.</span>
           </h1>
 
           <p className={styles.heroSub}>
-            AI-Powered Network Analysis Platform protects IoT fleets with context-aware machine learning —
-            detecting intrusions at the packet level with sub-millisecond precision and full explainability.
+            Explore a research prototype that applies context-aware machine learning to precomputed IoT network-flow features.
           </p>
 
           <div className={styles.heroCtas}>
-            <button className={styles.ctaPrimary} onClick={() => handleLogin('signup')}>
+            <button className={styles.ctaPrimary} onClick={handleLogin}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
               </svg>
-              Start Free Trial
+              Optional Sign In
             </button>
             <button className={styles.ctaSecondary} onClick={onEnterDashboard}>
-              View Live Dashboard →
+              Explore Dashboard →
             </button>
           </div>
 
           <div className={styles.trustRow}>
             <div className={styles.trustLogos}>
               {[
-                { label: '99.03% Accuracy', sub: 'Validated on CIC-IoT 2023 Dataset' },
-                { label: 'Open Architecture', sub: 'Agentless · No Vendor Lock-in' },
+                { label: '10,000 Sample Flows', sub: 'Bundled demonstration CSV' },
+                { label: 'Open Architecture', sub: 'React + FastAPI + scikit-learn' },
               ].map(({ label, sub }) => (
                 <div key={label} className={styles.trustChip}>
                   <span className={styles.trustChipLabel}>{label}</span>
@@ -216,10 +202,10 @@ export default function LandingPage({ onEnterDashboard, authConfigured }) {
           <div className={styles.sectionInner}>
             <div className={styles.sectionHeader}>
               <div className={styles.sectionLabel}>Our Platform Advantage</div>
-              <h2 className={styles.sectionTitle}>AI-powered defense.<br />Zero compromise.</h2>
+              <h2 className={styles.sectionTitle}>Context-aware analysis.<br />Reproducible experiments.</h2>
               <p className={styles.sectionSub}>
-                Legacy firewalls fail to understand IoT device contexts. AI-Powered Network Analysis Platform routes every packet
-                to a device-specific expert model — delivering unmatched accuracy with zero agent overhead.
+                This prototype explores whether routing each supplied feature vector
+                to a cluster-specific Random Forest expert is useful. Cluster IDs are learned from data and are not device labels.
               </p>
             </div>
 
@@ -241,7 +227,7 @@ export default function LandingPage({ onEnterDashboard, authConfigured }) {
           <div className={styles.sectionInner}>
             <div className={styles.sectionHeader}>
               <div className={styles.sectionLabel}>Workflow</div>
-              <h2 className={styles.sectionTitle}>From packet to verdict in&nbsp;&lt;1ms.</h2>
+              <h2 className={styles.sectionTitle}>From feature vector to model classification.</h2>
             </div>
             <div className={styles.stepsRow}>
               {HOW_IT_WORKS.map(({ step, title, desc }, i) => (
@@ -262,13 +248,12 @@ export default function LandingPage({ onEnterDashboard, authConfigured }) {
             <div className={styles.pillarsGrid}>
               <div className={styles.pillarLeft}>
                 <div className={styles.sectionLabel}>Security Model</div>
-                <h2 className={styles.sectionTitle}>Built for SOC teams.<br />Trusted by security pros.</h2>
+                <h2 className={styles.sectionTitle}>Designed for transparent<br />technical evaluation.</h2>
                 <p className={styles.sectionSub}>
-                  AI-Powered Network Analysis Platform integrates with your existing SIEM, generates audit-ready logs, and provides
-                  explainable verdicts your compliance team will love.
+                  The prototype exposes FastAPI endpoints and a sample-flow dashboard. API responses can be inspected locally and evaluation can be reproduced with the included scripts.
                 </p>
                 <ul className={styles.pillarList}>
-                  {['SOC 2 Type II Ready', 'SIEM Integration via Webhooks', 'Role-Based Access Control', 'Full Audit Trail & Export', 'SHAP Explainability Reports'].map(item => (
+                  {['FastAPI REST endpoints', 'Random Forest classification', 'K-Means clustering', 'CSV threat-log export', 'Application-level IP state'].map(item => (
                     <li key={item} className={styles.pillarItem}>
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6366f1" strokeWidth="2.5">
                         <polyline points="20 6 9 17 4 12"/>
@@ -284,23 +269,23 @@ export default function LandingPage({ onEnterDashboard, authConfigured }) {
                     <span className={styles.dot} style={{background:'#ff5f57'}}/>
                     <span className={styles.dot} style={{background:'#ffbd2e'}}/>
                     <span className={styles.dot} style={{background:'#28c840'}}/>
-                    <span className={styles.terminalTitle}>netguard-ai · live verdict</span>
+                    <span className={styles.terminalTitle}>network-analysis · illustrative response</span>
                   </div>
                   <div className={styles.terminalBody}>
                     <div className={styles.termLine}><span className={styles.termPrompt}>$</span> <span className={styles.termCmd}>netguard inspect --packet PKT-1247</span></div>
                     <div className={styles.termLine}><span className={styles.termKey}>source_ip</span>   <span className={styles.termVal}>192.168.4.22</span></div>
-                    <div className={styles.termLine}><span className={styles.termKey}>device_ctx</span>  <span className={styles.termVal}>CTX-0 · IP Camera</span></div>
-                    <div className={styles.termLine}><span className={styles.termKey}>model</span>       <span className={styles.termVal}>RandomForest_CTX0_v2.1</span></div>
-                    <div className={styles.termLine}><span className={styles.termKey}>latency</span>     <span className={styles.termVal}>0.47ms</span></div>
+                    <div className={styles.termLine}><span className={styles.termKey}>device_ctx</span>  <span className={styles.termVal}>Cluster 0</span></div>
+                    <div className={styles.termLine}><span className={styles.termKey}>model</span>       <span className={styles.termVal}>RandomForest expert 0</span></div>
+                    <div className={styles.termLine}><span className={styles.termKey}>latency</span>     <span className={styles.termVal}>not benchmarked</span></div>
                     <div className={styles.termLine}>&nbsp;</div>
                     <div className={`${styles.termLine} ${styles.termAlert}`}>
-                      ⚠  VERDICT: ATTACK DETECTED
+                      EXAMPLE CLASSIFICATION OUTPUT
                     </div>
-                    <div className={styles.termLine}><span className={styles.termKey}>confidence</span>  <span className={styles.termHighlight}>97.3%</span></div>
-                    <div className={styles.termLine}><span className={styles.termKey}>mitigation</span>  <span className={styles.termRed}>BLOCKED · IP Isolated</span></div>
+                    <div className={styles.termLine}><span className={styles.termKey}>class_probability</span>  <span className={styles.termHighlight}>illustrative</span></div>
+                    <div className={styles.termLine}><span className={styles.termKey}>mitigation</span>  <span className={styles.termRed}>application-level review</span></div>
                     <div className={styles.termLine}>&nbsp;</div>
-                    <div className={styles.termLine}><span className={styles.termMuted}># Top SHAP features driving this verdict:</span></div>
-                    <div className={styles.termLine}><span className={styles.termMuted}>  flow_duration ▲  packet_rate ▲  port_anomaly ▲</span></div>
+                    <div className={styles.termLine}><span className={styles.termMuted}># SHAP is not part of API inference</span></div>
+                    <div className={styles.termLine}><span className={styles.termMuted}>  Rule-based category text; no SHAP values returned</span></div>
                   </div>
                 </div>
               </div>
@@ -313,70 +298,22 @@ export default function LandingPage({ onEnterDashboard, authConfigured }) {
           <div className={styles.ctaGlow} />
           <div className={styles.sectionInner}>
             <div className={styles.sectionLabel}>Get Started</div>
-            <h2 className={styles.ctaTitle}>Ready to secure your network?</h2>
+            <h2 className={styles.ctaTitle}>Explore the IoT network-flow analysis demo</h2>
             <p className={styles.ctaSub}>
-              Get started today. Our team will reach out within 24 hours
-              to schedule a personalized security assessment.
+              Explore the dashboard locally using the included demonstration dataset and documented training pipeline.
             </p>
 
-            {!formSubmitted ? (
-              <form className={styles.ctaForm} onSubmit={handleFormSubmit}>
-                <div className={styles.formRow}>
-                  <div className={styles.formGroup}>
-                    <label className={styles.formLabel}>Full Name</label>
-                    <input
-                      type="text"
-                      placeholder="Jane Smith"
-                      className={styles.formInput}
-                      value={formData.name}
-                      onChange={e => setFormData(p => ({ ...p, name: e.target.value }))}
-                      required
-                    />
-                  </div>
-                  <div className={styles.formGroup}>
-                    <label className={styles.formLabel}>Work Email</label>
-                    <input
-                      type="email"
-                      placeholder="jane@company.com"
-                      className={styles.formInput}
-                      value={formData.email}
-                      onChange={e => setFormData(p => ({ ...p, email: e.target.value }))}
-                      required
-                    />
-                  </div>
-                </div>
-                <div className={styles.formGroup}>
-                  <label className={styles.formLabel}>Company Name</label>
-                  <input
-                    type="text"
-                    placeholder="Acme Corp"
-                    className={styles.formInput}
-                    value={formData.company}
-                    onChange={e => setFormData(p => ({ ...p, company: e.target.value }))}
-                    required
-                  />
-                </div>
-                <button type="submit" className={styles.formSubmit}>
-                  Request Access
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>
-                  </svg>
-                </button>
-                <p className={styles.formDisclaimer}>
-                  By submitting, you agree to our Terms of Service and Privacy Policy. No spam, ever.
-                </p>
-              </form>
-            ) : (
-              <div className={styles.formSuccess}>
-                <div className={styles.successIcon}>
-                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#6366f1" strokeWidth="2.5">
-                    <polyline points="20 6 9 17 4 12"/>
-                  </svg>
-                </div>
-                <h3>Request Received</h3>
-                <p>We've sent a confirmation to <strong>{formData.email}</strong>. Our team will be in touch within 24 hours.</p>
-              </div>
-            )}
+            <div className={styles.ctaForm}>
+              <p className={styles.ctaSub}>
+                This repository is an academic prototype. Start the local dashboard to explore the bundled sample-flow demonstration.
+              </p>
+              <button type="button" className={styles.formSubmit} onClick={onEnterDashboard}>
+                Open Dashboard →
+              </button>
+              <p className={styles.formDisclaimer}>
+                Model-based predictions require training the included models first. Without model artifacts, the API identifies its output as simulation.
+              </p>
+            </div>
           </div>
         </section>
 
@@ -396,22 +333,21 @@ export default function LandingPage({ onEnterDashboard, authConfigured }) {
             <div className={styles.footerLinks}>
               <div className={styles.footerCol}>
                 <div className={styles.footerColHead}>Product</div>
-                <button onClick={onEnterDashboard} className={styles.footerLink}>Live Demo</button>
-                <a href="#metrics" className={styles.footerLink}>Performance</a>
+                <button onClick={onEnterDashboard} className={styles.footerLink}>Sample Dashboard</button>
+                <a href="#metrics" className={styles.footerLink}>Project Metrics</a>
               </div>
               <div className={styles.footerCol}>
                 <div className={styles.footerColHead}>Company</div>
                 <button onClick={() => setShowAbout(true)} className={styles.footerLink}>About</button>
-                <a href="#contact" className={styles.footerLink}>Contact</a>
+                <a href="#contact" className={styles.footerLink}>Getting Started</a>
               </div>
             </div>
           </div>
           <div className={styles.footerBottom}>
             <span className={styles.footerCopy}>© {new Date().getFullYear()} AI-Powered Network Analysis Platform. All rights reserved.</span>
             <div className={styles.footerBottomLinks}>
-              <span className={styles.footerLink}>Privacy Policy</span>
-              <span className={styles.footerLink}>Terms of Service</span>
-              <span className={styles.footerLink}>Security</span>
+              <span className={styles.footerLink}>Research Prototype</span>
+              <span className={styles.footerLink}>Local Demonstration</span>
             </div>
           </div>
         </footer>
