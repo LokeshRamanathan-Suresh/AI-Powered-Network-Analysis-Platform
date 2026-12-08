@@ -435,7 +435,3 @@ Obtain any additional dataset files from the provider and follow the dataset's t
 ## License
 
 This project is distributed under the MIT License. See [`LICENSE`](LICENSE) for the full text.
-
-## Responsible use
-
-This project is intended for academic, educational, and research use. Network-flow labels and model explanations should be reviewed in context; a model output is not independent forensic confirmation. Do not deploy the prototype for consequential network enforcement without representative validation, calibrated risk thresholds, access controls, monitoring, and a documented operational security process.
