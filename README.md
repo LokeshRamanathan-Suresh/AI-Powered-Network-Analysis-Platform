@@ -435,3 +435,11 @@ Obtain any additional dataset files from the provider and follow the dataset's t
 ## License
 
 This project is distributed under the MIT License. See [`LICENSE`](LICENSE) for the full text.
+
+## Automated Testing
+
+This project includes automated tests for preprocessing, feature validation, model predictions, evaluation metrics, and API endpoints.
+
+See [TESTING.md](TESTING.md) for the complete testing strategy and instructions.
+
+Run tests using `python -m pytest -q`.
